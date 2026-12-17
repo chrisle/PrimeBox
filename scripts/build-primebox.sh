@@ -127,6 +127,7 @@ check_dependencies() {
   check_cmd_or_pkg rustc                     rustc                     "Rust compiler"
   check_cmd_or_pkg python3                   python3                   "Python 3"
   check_cmd_or_pkg patchelf                  patchelf                  "patchelf"
+  check_cmd_or_pkg patch                     patch                     "patch (DirectFB)"
   check_cmd_or_pkg 7z                        p7zip-full                "7-Zip (ISO extraction)"
   check_cmd_or_pkg unzip                     unzip                     "unzip"
   check_cmd_or_pkg bzip2                     bzip2                     "bzip2"
@@ -453,7 +454,7 @@ CEOF
 
       export PATH="$CACHE_DIR/bin:$PATH"
       export CC=arm-linux-gnueabi-gcc
-      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector -U_TIME_BITS -U_FILE_OFFSET_BITS --sysroot=$RX3_ROOTFS"
+      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector -U_TIME_BITS -U_FILE_OFFSET_BITS -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-implicit-int --sysroot=$RX3_ROOTFS"
       export LDFLAGS="--sysroot=$RX3_ROOTFS -Wl,-rpath-link,$RX3_ROOTFS/lib:$RX3_ROOTFS/usr/lib"
       ./autogen.sh \
         --host=arm-linux-gnueabi \

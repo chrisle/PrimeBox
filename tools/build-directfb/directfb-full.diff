@@ -53,7 +53,7 @@ index 88b5b63..e333767 100644
  
       core_dfb = core;
  
-+     { FILE*f=fopen("/tmp/dfbdig6.log","a"); if(f){fprintf(f,"core: fusion_enter session=%s\n", dfb_config->session?dfb_config->session:"()"); fclose(f);} }
++     { FILE*f=fopen("/tmp/dfbdig6.log","a"); if(f){fprintf(f,"core: fusion_enter session=%d\n", (int)dfb_config->session); fclose(f);} }
       ret = fusion_enter( dfb_config->session, DIRECTFB_CORE_ABI, FER_ANY, &core->world );
 +     { FILE*f=fopen("/tmp/dfbdig6.log","a"); if(f){fprintf(f,"core: fusion_enter ret=%d\n",(int)ret); fclose(f);} }
       if (ret)
