@@ -1,24 +1,25 @@
-/* fbshim-tsc.c — combined LD_PRELOAD shim for the Prime GO.
+/* fbshim-tsc.c — combined LD_PRELOAD shim for Denon Prime GO (JP11) & Prime 4 (JC11).
  *
  * PART 1 (fb): make rbp (and DirectFB) believe the framebuffer is 1280x800 /
- * pitch 5120 (logical layer geometry) while the physical fb (800x1280) is
- * left untouched — the fbdev driver presents the rotated image.
+ * 16bpp RGB565 (line_length 2560) while the physical fb (800x1280 portrait or
+ * 1280x800 32bpp DRM fb) is left untouched — DirectFB fbdev performs the
+ * RGB565->RGB32 conversion and optional software rotation.
  *
  * PART 2 (touch): emulate the XDJ-RX3's custom tsc2007 touch device
- * (/dev/tsc2007_2-0048) by translating the ILI2117 evdev touchscreen
- * (/dev/input/event0):
+ * (/dev/tsc2007_2-0048) by dynamically discovering and translating the Linux
+ * evdev touchscreen (/dev/input/event*):
  *   ioctl(fd, 0x80046b00, &x) -> return max X (=3)
  *   ioctl(fd, 0x40046b00, &x) -> accept
  *   ioctl(fd, 0x80026b01, &y) -> return max Y (=3900)
  *   ioctl(fd, 0x40026b01, &y) -> accept
  *   read(fd, buf, 6) -> ts_data { u8 flag; u8 pad; u16 x; u16 y }
- * Coordinates are translated to the logical 1280x800 space:
- *   raw rx,ry in [0,2048): lx = 1279 - ry*1280/2048, ly = rx*800/2048
+ * Coordinates are queried via EVIOCGABS and transformed according to
+ * TOUCH_ROTATE / DFB_ROTATE / devicetree inmusic,panel-rotation into rbp's
+ * 1280x800 logical space (accounting for rbp's invertX=1 calibration).
  *
- * Build: arm-linux-gnueabi-gcc -O2 -mfloat-abi=soft -fno-stack-protector
- *   -fPIC -shared -o fbshim.so fbshim-tsc.c -L/tmp/arm213sysroot/usr/lib
- *   -L/tmp/arm213sysroot/lib -lc -lpthread -Wl,--allow-shlib-undefined
- *   -Wl,-rpath-link,/tmp/arm213sysroot/lib
+ * Build: arm-linux-gnueabi-gcc -O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector
+ *   -fPIC -shared -o fbshim-tsc.so fbshim-tsc.c -L$RX3/usr/lib -L$RX3/lib
+ *   -lc -lpthread -Wl,-rpath-link,$RX3/lib:$RX3/usr/lib
  */
 #define _GNU_SOURCE
 #include <stdarg.h>
@@ -73,8 +74,6 @@ struct fb_fix_screeninfo {
     unsigned short reserved[2];
 };
 
-static pthread_mutex_t fb_lock = PTHREAD_MUTEX_INITIALIZER;
-
 /* ============ real syscalls (no libdl) ============ */
 static int real_ioctl(int fd, unsigned long request, void *arg)
 {
@@ -102,24 +101,50 @@ static int real_pipe2(int fds[2])
 }
 
 /* ============ PART 2: tsc2007 emulation ============ */
-#define TSC_DEVICE  "/dev/tsc2007_2-0048"
-#define EVDEV_PATH  "/dev/input/event0"
-#define RAW_MAX     2048
-#define TSC_MAX_X   3
-#define TSC_MAX_Y   3900
+#define TSC_DEVICE     "/dev/tsc2007_2-0048"
+#define DEFAULT_EVDEV  "/dev/input/event0"
+#define DEFAULT_MAX    2048
+#define TSC_MAX_X      3
+#define TSC_MAX_Y      3900
 
 struct input_event {
     struct { uint32_t sec, usec; } time;
     uint16_t type, code;
     int32_t  value;
 };
-#define EV_KEY 0x01
-#define EV_ABS 0x03
-#define EV_SYN 0x00
-#define ABS_X  0x00
-#define ABS_Y  0x01
-#define BTN_TOUCH 0x14a
-#define SYN_REPORT 0
+
+struct my_input_absinfo {
+    int32_t value;
+    int32_t minimum;
+    int32_t maximum;
+    int32_t fuzz;
+    int32_t flat;
+    int32_t resolution;
+};
+
+#define EV_SYN      0x00
+#define EV_KEY      0x01
+#define EV_ABS      0x03
+#define ABS_X       0x00
+#define ABS_Y       0x01
+#define ABS_MT_X    0x35
+#define ABS_MT_Y    0x36
+#define ABS_MT_TID  0x39
+#define BTN_TOUCH   0x14a
+#define SYN_REPORT  0
+
+#define MY_EVIOCGBIT(ev, len) _IOC(_IOC_READ, 'E', 0x20 + (ev), (len))
+#define MY_EVIOCGABS(abs)     _IOR('E', 0x40 + (abs), struct my_input_absinfo)
+#define TEST_BIT(arr, bit)    (((arr)[(bit) / 8] >> ((bit) % 8)) & 1)
+
+static char g_evdev_path[64] = DEFAULT_EVDEV;
+static int  g_xmin = 0, g_xmax = DEFAULT_MAX - 1;
+static int  g_ymin = 0, g_ymax = DEFAULT_MAX - 1;
+static int  g_touch_rot = 90; /* 0, 90 (left), 180, 270 (right) */
+static int  g_touch_swap_xy = 0;
+static int  g_touch_inv_x   = 0;
+static int  g_touch_inv_y   = 0;
+static int  g_phys_w = 800, g_phys_h = 1280;
 
 static int  evfd = -1;
 static int  out_pipe[2] = { -1, -1 };   /* [0] read end (dup'd for rbp), [1] write end */
@@ -133,25 +158,210 @@ static int  fake_used[64];
 #define MAX_GPIO_FDS 256
 static char is_gpio_fd[MAX_GPIO_FDS];
 
+static int parse_rot_str(const char *s)
+{
+    if (!s || !*s) return -1;
+    if (strcmp(s, "left") == 0 || strcmp(s, "90") == 0) return 90;
+    if (strcmp(s, "right") == 0 || strcmp(s, "270") == 0) return 270;
+    if (strcmp(s, "180") == 0) return 180;
+    if (strcmp(s, "off") == 0 || strcmp(s, "none") == 0 || strcmp(s, "0") == 0) return 0;
+    return atoi(s);
+}
+
+static int read_dt_u32_be(const char *path, int *out)
+{
+    int fd = real_open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    unsigned char buf[4];
+    int n = real_read(fd, buf, sizeof(buf));
+    real_close(fd);
+    if (n == 4) {
+        *out = (int)(((uint32_t)buf[0] << 24) | ((uint32_t)buf[1] << 16) |
+                     ((uint32_t)buf[2] << 8)  |  (uint32_t)buf[3]);
+        return 0;
+    }
+    return -1;
+}
+
+static void init_touch_geometry(void)
+{
+    /* Query physical framebuffer dimensions if readable */
+    int fbfd = real_open("/dev/fb0", O_RDONLY);
+    if (fbfd >= 0) {
+        struct fb_var_screeninfo rv;
+        memset(&rv, 0, sizeof(rv));
+        if (real_ioctl(fbfd, FBIOGET_VSCREENINFO, &rv) == 0 && rv.xres && rv.yres) {
+            g_phys_w = (int)rv.xres;
+            g_phys_h = (int)rv.yres;
+        }
+        real_close(fbfd);
+    }
+
+    /* Determine rotation: TOUCH_ROTATE > DFB_ROTATE > devicetree > fb geometry */
+    int rot = parse_rot_str(getenv("TOUCH_ROTATE"));
+    if (rot < 0) rot = parse_rot_str(getenv("DFB_ROTATE"));
+    if (rot < 0) {
+        int dt_rot = -1;
+        if (read_dt_u32_be("/sys/firmware/devicetree/base/inmusic,panel-rotation", &dt_rot) == 0) {
+            /* Engine OS maps DT 90 -> left (CCW) or native; keep sane 0/90/180/270 */
+            if (dt_rot == 0 || dt_rot == 90 || dt_rot == 180 || dt_rot == 270)
+                rot = dt_rot;
+        }
+    }
+    if (rot < 0) {
+        rot = (g_phys_w < g_phys_h) ? 90 : 0;
+    }
+    g_touch_rot = ((rot % 360) + 360) % 360;
+
+    const char *env_swap = getenv("TOUCH_SWAP_XY");
+    if (env_swap && atoi(env_swap)) g_touch_swap_xy = 1;
+    const char *env_ix = getenv("TOUCH_INVERT_X");
+    if (env_ix && atoi(env_ix)) g_touch_inv_x = 1;
+    const char *env_iy = getenv("TOUCH_INVERT_Y");
+    if (env_iy && atoi(env_iy)) g_touch_inv_y = 1;
+}
+
+static int probe_evdev_node(const char *path)
+{
+    int fd = real_open(path, O_RDWR);
+    if (fd < 0) fd = real_open(path, O_RDONLY);
+    if (fd < 0) return -1;
+
+    uint8_t evbits[8];
+    uint8_t absbits[16];
+    memset(evbits, 0, sizeof(evbits));
+    memset(absbits, 0, sizeof(absbits));
+
+    if (real_ioctl(fd, MY_EVIOCGBIT(0, sizeof(evbits)), evbits) < 0 ||
+        !TEST_BIT(evbits, EV_ABS)) {
+        real_close(fd);
+        return -1;
+    }
+    if (real_ioctl(fd, MY_EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits) < 0) {
+        real_close(fd);
+        return -1;
+    }
+
+    int has_mt = TEST_BIT(absbits, ABS_MT_X) && TEST_BIT(absbits, ABS_MT_Y);
+    int has_st = TEST_BIT(absbits, ABS_X) && TEST_BIT(absbits, ABS_Y);
+    if (!has_mt && !has_st) {
+        real_close(fd);
+        return -1;
+    }
+
+    struct my_input_absinfo ax, ay;
+    memset(&ax, 0, sizeof(ax));
+    memset(&ay, 0, sizeof(ay));
+
+    if (has_mt) {
+        (void)real_ioctl(fd, MY_EVIOCGABS(ABS_MT_X), &ax);
+        (void)real_ioctl(fd, MY_EVIOCGABS(ABS_MT_Y), &ay);
+    }
+    if (ax.maximum <= ax.minimum && has_st)
+        (void)real_ioctl(fd, MY_EVIOCGABS(ABS_X), &ax);
+    if (ay.maximum <= ay.minimum && has_st)
+        (void)real_ioctl(fd, MY_EVIOCGABS(ABS_Y), &ay);
+
+    if (ax.maximum > ax.minimum) {
+        g_xmin = ax.minimum;
+        g_xmax = ax.maximum;
+    } else {
+        g_xmin = 0;
+        g_xmax = DEFAULT_MAX - 1;
+    }
+    if (ay.maximum > ay.minimum) {
+        g_ymin = ay.minimum;
+        g_ymax = ay.maximum;
+    } else {
+        g_ymin = 0;
+        g_ymax = DEFAULT_MAX - 1;
+    }
+
+    const char *ex = getenv("TOUCH_MAX_X");
+    const char *ey = getenv("TOUCH_MAX_Y");
+    if (ex && atoi(ex) > 0) { g_xmin = 0; g_xmax = atoi(ex) - 1; }
+    if (ey && atoi(ey) > 0) { g_ymin = 0; g_ymax = atoi(ey) - 1; }
+
+    return fd;
+}
+
+static int open_touch_evdev(void)
+{
+    const char *env_dev = getenv("TOUCH_DEV");
+    if (env_dev && *env_dev) {
+        snprintf(g_evdev_path, sizeof(g_evdev_path), "%s", env_dev);
+        int fd = probe_evdev_node(g_evdev_path);
+        if (fd >= 0) return fd;
+        return real_open(g_evdev_path, O_RDWR);
+    }
+
+    for (int i = 0; i < 16; i++) {
+        char candidate[64];
+        snprintf(candidate, sizeof(candidate), "/dev/input/event%d", i);
+        int fd = probe_evdev_node(candidate);
+        if (fd >= 0) {
+            snprintf(g_evdev_path, sizeof(g_evdev_path), "%s", candidate);
+            return fd;
+        }
+    }
+
+    snprintf(g_evdev_path, sizeof(g_evdev_path), "%s", DEFAULT_EVDEV);
+    return real_open(g_evdev_path, O_RDWR);
+}
+
 static void transform(int rx, int ry, int *lx, int *ly)
 {
-    /* Physical touchscreen: ILI2117 [0, 2048) on 800x1280 portrait panel.
-     * DirectFB rot=left maps logical (1280x800) to physical (800x1280) via:
-     *   px = ly, py = 1279 - lx
-     * In Pioneer firmware (commRxDataProc @ 0x2d74b0):
-     *   calX = 1280 - rawX  (because invertX = 1)
-     *   calY = rawY         (because invertY = 0)
-     * To make calX equal logical screen_x (1279 - py):
-     *   1280 - rawX = 1279 - py  =>  rawX = py + 1 (approx py)
-     * To make calY equal logical screen_y (px):
-     *   calY = rawY = px         =>  rawY = px
-     */
-    int px = (rx * 800) / RAW_MAX;
-    int py = (ry * 1280) / RAW_MAX;
-    if (px < 0) px = 0; else if (px > 799) px = 799;
-    if (py < 0) py = 0; else if (py > 1279) py = 1279;
-    *lx = py;
-    *ly = px;
+    int span_x = (g_xmax > g_xmin) ? (g_xmax - g_xmin + 1) : DEFAULT_MAX;
+    int span_y = (g_ymax > g_ymin) ? (g_ymax - g_ymin + 1) : DEFAULT_MAX;
+
+    if (g_touch_swap_xy) {
+        int tmp = rx; rx = ry; ry = tmp;
+        tmp = g_xmin; g_xmin = g_ymin; g_ymin = tmp;
+        tmp = span_x; span_x = span_y; span_y = tmp;
+    }
+
+    int nx = rx - g_xmin;
+    int ny = ry - g_ymin;
+    if (nx < 0) nx = 0; else if (nx >= span_x) nx = span_x - 1;
+    if (ny < 0) ny = 0; else if (ny >= span_y) ny = span_y - 1;
+    if (g_touch_inv_x) nx = span_x - 1 - nx;
+    if (g_touch_inv_y) ny = span_y - 1 - ny;
+
+    int px = (nx * g_phys_w) / span_x;
+    int py = (ny * g_phys_h) / span_y;
+    if (px < 0) px = 0; else if (px >= g_phys_w) px = g_phys_w - 1;
+    if (py < 0) py = 0; else if (py >= g_phys_h) py = g_phys_h - 1;
+
+    /* Map physical touch (px, py) to logical 1280x800 screen coords */
+    int screen_x, screen_y;
+    switch (g_touch_rot) {
+    case 90:  /* left (CCW) */
+        screen_x = 1279 - py;
+        screen_y = px;
+        break;
+    case 180:
+        screen_x = 1279 - px;
+        screen_y = 799 - py;
+        break;
+    case 270: /* right (CW) */
+        screen_x = py;
+        screen_y = 799 - px;
+        break;
+    case 0:
+    default:
+        screen_x = (g_phys_w == 1280) ? px : (px * 1280 / g_phys_w);
+        screen_y = (g_phys_h == 800)  ? py : (py * 800 / g_phys_h);
+        break;
+    }
+
+    /* Compensate for Pioneer rbp firmware invertX=1 (calX = 1280 - rawX) */
+    int out_x = 1279 - screen_x;
+    int out_y = screen_y;
+    if (out_x < 0) out_x = 0; else if (out_x > 1279) out_x = 1279;
+    if (out_y < 0) out_y = 0; else if (out_y > 799)  out_y = 799;
+
+    *lx = out_x;
+    *ly = out_y;
 }
 
 static void push_touch(int flag, int x, int y)
@@ -182,7 +392,7 @@ static void *reader_thread(void *arg)
             real_close(evfd);
             evfd = -1;
             while (evfd < 0) {
-                evfd = real_open(EVDEV_PATH, O_RDWR);
+                evfd = open_touch_evdev();
                 if (evfd < 0)
                     usleep(500000);
             }
@@ -190,9 +400,9 @@ static void *reader_thread(void *arg)
         }
         switch (ev.type) {
         case EV_ABS:
-            if (ev.code == ABS_X || ev.code == 0x35) rx = ev.value;
-            else if (ev.code == ABS_Y || ev.code == 0x36) ry = ev.value;
-            else if (ev.code == 0x39) {
+            if (ev.code == ABS_X || ev.code == ABS_MT_X) rx = ev.value;
+            else if (ev.code == ABS_Y || ev.code == ABS_MT_Y) ry = ev.value;
+            else if (ev.code == ABS_MT_TID) {
                 /* ABS_MT_TRACKING_ID: >= 0 is down, -1 is up */
                 cur_flag = (ev.value >= 0) ? 1 : 0;
             }
@@ -231,7 +441,8 @@ static void ensure_reader(void)
 {
     if (reader_started)
         return;
-    evfd = real_open(EVDEV_PATH, O_RDWR);
+    init_touch_geometry();
+    evfd = open_touch_evdev();
     if (evfd < 0)
         return;
     if (real_pipe2(out_pipe) < 0) {
@@ -281,11 +492,12 @@ int open(const char *pathname, int flags, ...)
         mode = va_arg(ap, mode_t);
         va_end(ap);
     }
+    (void)mode;
     if (pathname && strcmp(pathname, "/dev/mem") == 0) {
         errno = EACCES;
         return -1;
     }
-    if (strcmp(pathname, TSC_DEVICE) == 0)
+    if (pathname && strcmp(pathname, TSC_DEVICE) == 0)
         return tsc_open_impl();
     int fd = real_open(pathname, flags);
     if (fd >= 0 && fd < MAX_GPIO_FDS && pathname && strstr(pathname, "gpiodrv"))
@@ -302,11 +514,12 @@ int open64(const char *pathname, int flags, ...)
         mode = va_arg(ap, mode_t);
         va_end(ap);
     }
+    (void)mode;
     if (pathname && strcmp(pathname, "/dev/mem") == 0) {
         errno = EACCES;
         return -1;
     }
-    if (strcmp(pathname, TSC_DEVICE) == 0)
+    if (pathname && strcmp(pathname, TSC_DEVICE) == 0)
         return tsc_open_impl();
     int fd = real_open(pathname, flags | O_LARGEFILE);
     if (fd >= 0 && fd < MAX_GPIO_FDS && pathname && strstr(pathname, "gpiodrv"))
@@ -339,9 +552,8 @@ int close(int fd)
 int poll(struct pollfd *fds, nfds_t nfds, int timeout)
 {
     if (fds && nfds == 1 && fds[0].fd >= 0 && fds[0].fd < MAX_GPIO_FDS && is_gpio_fd[fds[0].fd]) {
-        /* GpioManager is polling /dev/gpiodrv for hardware interrupts that never occur on Prime GO.
-         * Without this, polling on a regular file stub spins at 100% CPU under SCHED_FIFO RT priority 98
-         * on Core 0, starving gui_task and cutting display frame rate from 60 FPS down to ~7 FPS. */
+        /* GpioManager is polling /dev/gpiodrv for hardware interrupts that never occur.
+         * Without this, polling on a regular file stub spins at 100% CPU under SCHED_FIFO RT priority 98. */
         if (timeout < 0) {
             sleep(3600);
             return 0;
@@ -363,9 +575,7 @@ int ioctl(int fd, unsigned long request, ...)
     arg = va_arg(ap, void *);
     va_end(ap);
 
-    /* tsc2007 emulated ioctls (only meaningful on our fake fds, but
-       harmless to answer for any fd since rbp only issues them on the
-       fake touch fd) */
+    /* tsc2007 emulated ioctls */
     switch (request) {
     case 0x80046b00: {            /* _IOR(0x6b,0,4): read max X */
         unsigned int *p = (unsigned int *)arg;
@@ -385,8 +595,7 @@ int ioctl(int fd, unsigned long request, ...)
         break;
     }
 
-    /* Fast-path non-framebuffer ioctls (ALSA PCM, ALSA sequencer, sockets, etc.)
-     * without any locks or overhead so audio and event threads run at full hardware speed. */
+    /* Fast-path non-framebuffer ioctls without locks */
     if ((request & 0xffff) < 0x4600 || (request & 0xffff) > 0x4620) {
         return real_ioctl(fd, request, arg);
     }
@@ -397,6 +606,10 @@ int ioctl(int fd, unsigned long request, ...)
         struct fb_var_screeninfo *v = arg;
         int res = real_ioctl(fd, request, v);
         if (res == 0 && v) {
+            if (v->xres && v->yres) {
+                g_phys_w = (int)v->xres;
+                g_phys_h = (int)v->yres;
+            }
             v->xres = 1280; v->yres = 800;
             v->xres_virtual = 1280; v->yres_virtual = 800;
             v->bits_per_pixel = 16;
@@ -419,10 +632,6 @@ int ioctl(int fd, unsigned long request, ...)
     case FBIOPUT_VSCREENINFO:
         return 0;
     case FBIOPAN_DISPLAY: {
-        /* Lock-free high-precision 60 FPS pacing for DirectFB.
-         * Rockchip DRM returns immediately from FBIOPAN_DISPLAY.
-         * Pace each flip with nanosecond clock_nanosleep so gui_task renders at 60 FPS
-         * without burning 100% CPU on Core 0. Zero mutexes, no audio/event stalling. */
         static struct timespec last_pan;
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);

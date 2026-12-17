@@ -1,0 +1,11 @@
+Brakujące pliki binarne ARM32 soft-float, które zostaną wygenerowane automatycznie
+do tego folderu (deploy/prime4-enginex/rkb/assets/) po uruchomieniu na Ubuntu:
+
+  ./scripts/build-enginex-prime4.sh --upd=/sciezka/do/XDJ-RX3_v120.UPD --key=keys/aes256.key
+
+Lista plików wynikowych:
+  - rbp-audio                 (spatchowany plik wykonywalny XDJ-RX3 v1.20)
+  - knobshim2.so              (LD_PRELOAD: MIDI Prime 4 JC11 + 8 ekranów FX OLED + LED)
+  - audioshim.so              (LD_PRELOAD: audio XMOS USB PRIME 4 Audio)
+  - fbshim-tsc.so             (LD_PRELOAD: ekran + dotyk evdev)
+  - libdirectfb_fbdev-rot16.so (moduł DirectFB z konwersją RGB565->RGB32 i obrotem)

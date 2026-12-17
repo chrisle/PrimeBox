@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <stdarg.h>
+#include <ctype.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 
@@ -48,7 +49,7 @@ static void alog(const char *fmt, ...)
     va_end(ap);
     int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0666);
     if (fd >= 0) {
-        write(fd, buf, strlen(buf));
+        (void)write(fd, buf, strlen(buf));
         close(fd);
     }
 }
@@ -63,7 +64,9 @@ typedef long snd_pcm_sframes_t;
 #define SND_PCM_STREAM_PLAYBACK 0
 #define SND_PCM_STREAM_CAPTURE  1
 #define SND_PCM_ACCESS_RW_INTERLEAVED 3
+#define SND_PCM_FORMAT_S16_LE   2
 #define SND_PCM_FORMAT_S24_LE   6
+#define SND_PCM_FORMAT_S32_LE   10
 
 /* Virtual handles for secondary streams */
 static int g_h_hp     = 1;
@@ -73,6 +76,16 @@ static int g_h_cap    = 4;
 
 static snd_pcm_t *g_real_playback = NULL;
 static int g_playback_open_count  = 0;
+
+/* Discovered device & negotiated hardware parameters (Prime GO + Prime 4) */
+static char g_alsa_dev[64] = "hw:1,0";
+static int  g_card_idx     = 1;
+static int  g_hw_channels  = 4;
+static int  g_hw_format    = SND_PCM_FORMAT_S24_LE;
+static int  g_rbp_format   = SND_PCM_FORMAT_S24_LE;
+static int  g_master_ch    = 0;
+static int  g_hp_ch        = 2;
+static int  g_config_read  = 0;
 
 /* Real ALSA function pointers */
 static int (*real_snd_pcm_open)(snd_pcm_t **, const char *, int, int) = NULL;
@@ -94,6 +107,7 @@ static int (*real_snd_pcm_sw_params_set_stop_threshold)(snd_pcm_t *, snd_pcm_sw_
 static int (*real_snd_pcm_sw_params)(snd_pcm_t *, snd_pcm_sw_params_t *) = NULL;
 static int (*real_snd_pcm_prepare)(snd_pcm_t *) = NULL;
 static snd_pcm_sframes_t (*real_snd_pcm_writei)(snd_pcm_t *, const void *, snd_pcm_uframes_t) = NULL;
+
 /* Control interface types */
 typedef void snd_ctl_t;
 typedef void snd_pcm_info_t;
@@ -101,11 +115,108 @@ typedef void snd_pcm_info_t;
 static int (*real_snd_ctl_open)(snd_ctl_t **, const char *, int) = NULL;
 static int (*real_snd_ctl_close)(snd_ctl_t *) = NULL;
 
+static int str_contains_ci(const char *hay, const char *needle)
+{
+    if (!hay || !needle || !*needle) return 0;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == nlen) return 1;
+    }
+    return 0;
+}
+
+static void discover_alsa_device(void)
+{
+    if (g_config_read) return;
+    g_config_read = 1;
+
+    const char *env_master = getenv("AUDIOSHIM_MASTER_CH");
+    if (env_master && *env_master) g_master_ch = atoi(env_master);
+
+    const char *env_hp = getenv("AUDIOSHIM_HP_CH");
+    if (env_hp && *env_hp) g_hp_ch = atoi(env_hp);
+
+    const char *env_dev = getenv("AUDIOSHIM_DEV");
+    if (env_dev && *env_dev) {
+        snprintf(g_alsa_dev, sizeof(g_alsa_dev), "%s", env_dev);
+        const char *colon = strchr(env_dev, ':');
+        if (colon && isdigit((unsigned char)colon[1]))
+            g_card_idx = atoi(colon + 1);
+        alog("audioshim: using AUDIOSHIM_DEV='%s' (card=%d, master=%d, hp=%d)\n",
+             g_alsa_dev, g_card_idx, g_master_ch, g_hp_ch);
+        return;
+    }
+
+    FILE *fp = fopen("/proc/asound/cards", "r");
+    if (!fp) {
+        alog("audioshim: /proc/asound/cards unavailable, defaulting to %s\n", g_alsa_dev);
+        return;
+    }
+
+    char line[256];
+    int best_card = -1;
+    int best_score = -1;
+    char best_desc[128] = "";
+
+    while (fgets(line, sizeof(line), fp)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!isdigit((unsigned char)*p)) continue;
+
+        int card = atoi(p);
+        int score = 10;
+
+        /* Skip virtual/HDMI/loopback outputs */
+        if (str_contains_ci(line, "Loopback") ||
+            str_contains_ci(line, "Dummy") ||
+            str_contains_ci(line, "HDMI")) {
+            score = 1;
+        }
+        /* Highest priority: Prime 4 XMOS USB Audio or Prime GO codec */
+        if (str_contains_ci(line, "PRIME 4") || str_contains_ci(line, "PRIME4") ||
+            str_contains_ci(line, "JC11") || str_contains_ci(line, "XMOS") ||
+            str_contains_ci(line, "PRIME GO") || str_contains_ci(line, "JP11") ||
+            str_contains_ci(line, "inMusic") || str_contains_ci(line, "Denon")) {
+            score = 100;
+        } else if (str_contains_ci(line, "USB-Audio") || str_contains_ci(line, "USB Audio")) {
+            score = 60;
+        } else if (str_contains_ci(line, "rockchip") || str_contains_ci(line, "ak4") ||
+                   str_contains_ci(line, "pcm") || str_contains_ci(line, "i2s")) {
+            score = 30;
+        }
+
+        if (score > best_score) {
+            best_score = score;
+            best_card = card;
+            snprintf(best_desc, sizeof(best_desc), "%s", p);
+            char *nl = strchr(best_desc, '\n');
+            if (nl) *nl = '\0';
+        }
+    }
+    fclose(fp);
+
+    if (best_card >= 0 && best_score >= 10) {
+        g_card_idx = best_card;
+        snprintf(g_alsa_dev, sizeof(g_alsa_dev), "hw:%d,0", best_card);
+        alog("audioshim: auto-detected ALSA card %d -> '%s' (%s)\n",
+             best_card, g_alsa_dev, best_desc);
+    } else {
+        alog("audioshim: no preferred card in /proc/asound/cards, keeping '%s'\n", g_alsa_dev);
+    }
+}
+
 static void init_real_alsa(void)
 {
     static int initialized = 0;
     if (initialized) return;
     initialized = 1;
+
+    discover_alsa_device();
 
     void *lib = dlopen("libasound.so.2", RTLD_LAZY | RTLD_GLOBAL);
     if (!lib) {
@@ -135,12 +246,15 @@ static void init_real_alsa(void)
     real_snd_ctl_open = dlsym(lib, "snd_ctl_open");
     real_snd_ctl_close = dlsym(lib, "snd_ctl_close");
 
-    alog("audioshim: real ALSA initialized\n");
+    alog("audioshim: real ALSA initialized (dev=%s)\n", g_alsa_dev);
 }
 
-/* 4-channel audio buffer for Prime GO (S24_LE: 4 bytes per sample, 4 channels = 16 bytes/frame) */
-#define MAX_FRAMES 4096
-static int32_t g_mix4ch[MAX_FRAMES * 4];
+/* Multi-channel audio buffer supporting up to 12 interleaved channels
+ * (covers Prime GO 4ch and Prime 4 XMOS 4/8/10ch USB Audio) */
+#define MAX_FRAMES   4096
+#define MAX_HW_CHANS 12
+static int32_t g_mix_buf[MAX_FRAMES * MAX_HW_CHANS];
+static int16_t g_mix_buf16[MAX_FRAMES * MAX_HW_CHANS];
 static unsigned long g_write_count = 0;
 
 static inline int is_real(snd_pcm_t *pcm)
@@ -155,12 +269,16 @@ int snd_pcm_open(snd_pcm_t **pcm, const char *name, int stream, int mode)
 
     if (stream == SND_PCM_STREAM_PLAYBACK) {
         if (g_playback_open_count == 0) {
-            /* Output 0: Master -> Real hw:1,0 */
+            /* Output 0: Master -> Real discovered hw device */
             if (!g_real_playback && real_snd_pcm_open) {
                 int real_mode = mode & ~2; /* mask out SND_PCM_NONBLOCK so hardware paces audio clock */
-                int err = real_snd_pcm_open(&g_real_playback, "hw:1,0", SND_PCM_STREAM_PLAYBACK, real_mode);
-                alog("audioshim: opened real hw:1,0 for Master (mode=%d->%d), res=%d handle=%p\n",
-                     mode, real_mode, err, g_real_playback);
+                int err = real_snd_pcm_open(&g_real_playback, g_alsa_dev, SND_PCM_STREAM_PLAYBACK, real_mode);
+                alog("audioshim: opened real %s for Master (mode=%d->%d), res=%d handle=%p\n",
+                     g_alsa_dev, mode, real_mode, err, g_real_playback);
+                if (err < 0 && strcmp(g_alsa_dev, "hw:1,0") != 0) {
+                    err = real_snd_pcm_open(&g_real_playback, "hw:1,0", SND_PCM_STREAM_PLAYBACK, real_mode);
+                    alog("audioshim: fallback open 'hw:1,0' res=%d handle=%p\n", err, g_real_playback);
+                }
                 if (err < 0) {
                     err = real_snd_pcm_open(&g_real_playback, "default", SND_PCM_STREAM_PLAYBACK, real_mode);
                     alog("audioshim: fallback open 'default' res=%d handle=%p\n", err, g_real_playback);
@@ -231,10 +349,27 @@ int snd_pcm_hw_params_set_format(snd_pcm_t *pcm, snd_pcm_hw_params_t *params, in
 {
     init_real_alsa();
     alog("audioshim: set_format req=%d\n", format);
-    /* Prime GO hw:1,0 natively supports S24_LE (format 6) */
+    if (pcm == g_real_playback)
+        g_rbp_format = format;
+
     if (is_real(pcm) && real_snd_pcm_hw_params_set_format) {
-        int err = real_snd_pcm_hw_params_set_format(g_real_playback, params, SND_PCM_FORMAT_S24_LE);
-        alog("audioshim: real set_format(S24_LE=6) res=%d\n", err);
+        int candidates[4] = { SND_PCM_FORMAT_S24_LE, SND_PCM_FORMAT_S32_LE, SND_PCM_FORMAT_S16_LE, format };
+        const char *env_fmt = getenv("AUDIOSHIM_FMT");
+        if (env_fmt) {
+            if (strcmp(env_fmt, "S32_LE") == 0) candidates[0] = SND_PCM_FORMAT_S32_LE;
+            else if (strcmp(env_fmt, "S16_LE") == 0) candidates[0] = SND_PCM_FORMAT_S16_LE;
+            else if (strcmp(env_fmt, "S24_LE") == 0) candidates[0] = SND_PCM_FORMAT_S24_LE;
+        }
+        int err = -EINVAL;
+        for (int i = 0; i < 4; i++) {
+            err = real_snd_pcm_hw_params_set_format(g_real_playback, params, candidates[i]);
+            if (err == 0) {
+                g_hw_format = candidates[i];
+                alog("audioshim: real set_format(%d) ok\n", g_hw_format);
+                return 0;
+            }
+        }
+        alog("audioshim: real set_format failed res=%d\n", err);
         return err;
     }
     return 0;
@@ -243,10 +378,31 @@ int snd_pcm_hw_params_set_format(snd_pcm_t *pcm, snd_pcm_hw_params_t *params, in
 int snd_pcm_hw_params_set_channels(snd_pcm_t *pcm, snd_pcm_hw_params_t *params, unsigned int val)
 {
     init_real_alsa();
-    alog("audioshim: set_channels req=%u -> setting 4ch on hw\n", val);
+    alog("audioshim: set_channels req=%u\n", val);
     if (is_real(pcm) && real_snd_pcm_hw_params_set_channels) {
-        int err = real_snd_pcm_hw_params_set_channels(g_real_playback, params, 4);
-        alog("audioshim: real set_channels(4) res=%d\n", err);
+        unsigned int candidates[5] = { 4, 8, 10, 6, 2 };
+        int count = 5;
+        const char *env_ch = getenv("AUDIOSHIM_CHANS");
+        if (env_ch && atoi(env_ch) > 0) {
+            unsigned int c = (unsigned int)atoi(env_ch);
+            if (c <= MAX_HW_CHANS) {
+                candidates[0] = c;
+                candidates[1] = 4;
+                candidates[2] = 8;
+                candidates[3] = 2;
+                count = 4;
+            }
+        }
+        int err = -EINVAL;
+        for (int i = 0; i < count; i++) {
+            err = real_snd_pcm_hw_params_set_channels(g_real_playback, params, candidates[i]);
+            if (err == 0) {
+                g_hw_channels = (int)candidates[i];
+                alog("audioshim: real set_channels(%d) ok\n", g_hw_channels);
+                return 0;
+            }
+        }
+        alog("audioshim: real set_channels failed res=%d\n", err);
         return err;
     }
     return 0;
@@ -255,14 +411,22 @@ int snd_pcm_hw_params_set_channels(snd_pcm_t *pcm, snd_pcm_hw_params_t *params, 
 int snd_pcm_hw_params_set_rate_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *params, unsigned int *val, int *dir)
 {
     init_real_alsa();
-    alog("audioshim: set_rate_near req=%u\n", val ? *val : 0);
+    unsigned int req = val ? *val : 44100;
+    const char *env_rate = getenv("AUDIOSHIM_RATE");
+    if (env_rate && atoi(env_rate) > 0)
+        req = (unsigned int)atoi(env_rate);
+    else if (req == 0)
+        req = 44100;
+
+    alog("audioshim: set_rate_near req=%u\n", req);
     if (is_real(pcm) && real_snd_pcm_hw_params_set_rate_near) {
-        if (val) *val = 44100;
-        int err = real_snd_pcm_hw_params_set_rate_near(g_real_playback, params, val, dir);
-        alog("audioshim: real set_rate_near res=%d rate=%u\n", err, val ? *val : 0);
+        unsigned int rate = req;
+        int err = real_snd_pcm_hw_params_set_rate_near(g_real_playback, params, &rate, dir);
+        if (val) *val = rate;
+        alog("audioshim: real set_rate_near res=%d rate=%u\n", err, rate);
         return err;
     }
-    if (val) *val = 44100;
+    if (val) *val = req;
     return 0;
 }
 
@@ -304,13 +468,13 @@ int snd_pcm_hw_params_get_channels_max(const snd_pcm_hw_params_t *params, unsign
 
 int snd_pcm_hw_params_test_rate(snd_pcm_t *pcm, snd_pcm_hw_params_t *params, unsigned int rate)
 {
-    return (rate == 44100) ? 0 : -EINVAL;
+    return (rate == 44100 || rate == 48000) ? 0 : -EINVAL;
 }
 
 int snd_pcm_hw_params(snd_pcm_t *pcm, snd_pcm_hw_params_t *params)
 {
     init_real_alsa();
-    alog("audioshim: snd_pcm_hw_params(pcm=%p)\n", pcm);
+    alog("audioshim: snd_pcm_hw_params(pcm=%p, ch=%d, fmt=%d)\n", pcm, g_hw_channels, g_hw_format);
     if (is_real(pcm) && real_snd_pcm_hw_params) {
         int err = real_snd_pcm_hw_params(g_real_playback, params);
         alog("audioshim: real hw_params res=%d\n", err);
@@ -353,7 +517,7 @@ int snd_pcm_sw_params_set_silence_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t 
         err = real_snd_pcm_sw_params_set_silence_threshold(g_real_playback, params, val);
     }
     alog("audioshim: set_silence_threshold(%lu) res=%d\n", val, err);
-    return 0; /* always succeed */
+    return 0;
 }
 
 int snd_pcm_sw_params_set_silence_size(snd_pcm_t *pcm, snd_pcm_sw_params_t *params, snd_pcm_uframes_t val)
@@ -364,7 +528,7 @@ int snd_pcm_sw_params_set_silence_size(snd_pcm_t *pcm, snd_pcm_sw_params_t *para
         err = real_snd_pcm_sw_params_set_silence_size(g_real_playback, params, val);
     }
     alog("audioshim: set_silence_size(%lu) res=%d\n", val, err);
-    return 0; /* always succeed */
+    return 0;
 }
 
 int snd_pcm_sw_params_set_start_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *params, snd_pcm_uframes_t val)
@@ -375,7 +539,7 @@ int snd_pcm_sw_params_set_start_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *p
         err = real_snd_pcm_sw_params_set_start_threshold(g_real_playback, params, val);
     }
     alog("audioshim: set_start_threshold(%lu) res=%d\n", val, err);
-    return 0; /* always succeed */
+    return 0;
 }
 
 int snd_pcm_sw_params_set_stop_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *params, snd_pcm_uframes_t val)
@@ -386,7 +550,7 @@ int snd_pcm_sw_params_set_stop_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *pa
         err = real_snd_pcm_sw_params_set_stop_threshold(g_real_playback, params, val);
     }
     alog("audioshim: set_stop_threshold(%lu) res=%d\n", val, err);
-    return 0; /* always succeed */
+    return 0;
 }
 
 int snd_pcm_sw_params(snd_pcm_t *pcm, snd_pcm_sw_params_t *params)
@@ -397,7 +561,7 @@ int snd_pcm_sw_params(snd_pcm_t *pcm, snd_pcm_sw_params_t *params)
         err = real_snd_pcm_sw_params(g_real_playback, params);
     }
     alog("audioshim: snd_pcm_sw_params(pcm=%p) res=%d\n", pcm, err);
-    return 0; /* always succeed */
+    return 0;
 }
 
 int snd_pcm_prepare(snd_pcm_t *pcm)
@@ -408,13 +572,20 @@ int snd_pcm_prepare(snd_pcm_t *pcm)
         err = real_snd_pcm_prepare(g_real_playback);
     }
     alog("audioshim: snd_pcm_prepare(pcm=%p) res=%d\n", pcm, err);
-    return 0; /* always succeed */
+    return 0;
 }
 
 int snd_pcm_link(snd_pcm_t *pcm1, snd_pcm_t *pcm2)
 {
     alog("audioshim: snd_pcm_link intercepted -> success\n");
     return 0;
+}
+
+static inline int32_t convert_sample_32(int32_t s)
+{
+    if (g_hw_format == SND_PCM_FORMAT_S32_LE && g_rbp_format == SND_PCM_FORMAT_S24_LE)
+        return s << 8;
+    return s;
 }
 
 snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, snd_pcm_uframes_t size)
@@ -430,19 +601,29 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, snd_pcm_ufr
     static int32_t s_peak_hp = 0;
     static int s_has_hp_audio = 0;
 
+    int ch = g_hw_channels;
+    if (ch < 2 || ch > MAX_HW_CHANS) ch = 4;
+
     if (pcm == (snd_pcm_t *)&g_h_hp) {
-        /* Headphone stream: interleave into Ch 2 (Left) and Ch 3 (Right) */
-        for (snd_pcm_uframes_t i = 0; i < size; i++) {
-            int32_t l = src[i * 2 + 0];
-            int32_t r = src[i * 2 + 1];
-            int32_t al = (l < 0) ? -l : l;
-            int32_t ar = (r < 0) ? -r : r;
-            if (al > s_peak_hp) s_peak_hp = al;
-            if (ar > s_peak_hp) s_peak_hp = ar;
-            g_mix4ch[i * 4 + 2] = l;
-            g_mix4ch[i * 4 + 3] = r;
+        int hp_off = g_hp_ch;
+        if (hp_off + 1 < ch) {
+            for (snd_pcm_uframes_t i = 0; i < size; i++) {
+                int32_t l = src[i * 2 + 0];
+                int32_t r = src[i * 2 + 1];
+                int32_t al = (l < 0) ? -l : l;
+                int32_t ar = (r < 0) ? -r : r;
+                if (al > s_peak_hp) s_peak_hp = al;
+                if (ar > s_peak_hp) s_peak_hp = ar;
+                if (g_hw_format == SND_PCM_FORMAT_S16_LE) {
+                    g_mix_buf16[i * ch + hp_off + 0] = (int16_t)(l >> 8);
+                    g_mix_buf16[i * ch + hp_off + 1] = (int16_t)(r >> 8);
+                } else {
+                    g_mix_buf[i * ch + hp_off + 0] = convert_sample_32(l);
+                    g_mix_buf[i * ch + hp_off + 1] = convert_sample_32(r);
+                }
+            }
+            if (s_peak_hp > 100) s_has_hp_audio = 1;
         }
-        if (s_peak_hp > 100) s_has_hp_audio = 1;
         return size;
     }
 
@@ -450,7 +631,11 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, snd_pcm_ufr
         return size;
     }
 
-    /* Master stream: interleave into Ch 0 (Left) and Ch 1 (Right) */
+    /* Clear extra channels (e.g. ch 4..9 on 10-channel XMOS) before writing Master (+ optional cue mirror) */
+    int m_off = g_master_ch;
+    int hp_off = g_hp_ch;
+    if (m_off + 1 >= ch) m_off = 0;
+
     for (snd_pcm_uframes_t i = 0; i < size; i++) {
         int32_t l = src[i * 2 + 0];
         int32_t r = src[i * 2 + 1];
@@ -458,33 +643,52 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, snd_pcm_ufr
         int32_t ar = (r < 0) ? -r : r;
         if (al > s_peak_master) s_peak_master = al;
         if (ar > s_peak_master) s_peak_master = ar;
-        g_mix4ch[i * 4 + 0] = l;
-        g_mix4ch[i * 4 + 1] = r;
-        /* Also mirror Master into Ch 2 & 3 (Headphones) if no explicit Headphone cue audio */
-        if (!s_has_hp_audio) {
-            g_mix4ch[i * 4 + 2] = l;
-            g_mix4ch[i * 4 + 3] = r;
+
+        if (g_hw_format == SND_PCM_FORMAT_S16_LE) {
+            for (int c = 0; c < ch; c++) {
+                if (c != hp_off && c != hp_off + 1)
+                    g_mix_buf16[i * ch + c] = 0;
+            }
+            g_mix_buf16[i * ch + m_off + 0] = (int16_t)(l >> 8);
+            g_mix_buf16[i * ch + m_off + 1] = (int16_t)(r >> 8);
+            if (!s_has_hp_audio && hp_off + 1 < ch) {
+                g_mix_buf16[i * ch + hp_off + 0] = (int16_t)(l >> 8);
+                g_mix_buf16[i * ch + hp_off + 1] = (int16_t)(r >> 8);
+            }
+        } else {
+            int32_t sl = convert_sample_32(l);
+            int32_t sr = convert_sample_32(r);
+            for (int c = 0; c < ch; c++) {
+                if (c != hp_off && c != hp_off + 1)
+                    g_mix_buf[i * ch + c] = 0;
+            }
+            g_mix_buf[i * ch + m_off + 0] = sl;
+            g_mix_buf[i * ch + m_off + 1] = sr;
+            if (!s_has_hp_audio && hp_off + 1 < ch) {
+                g_mix_buf[i * ch + hp_off + 0] = sl;
+                g_mix_buf[i * ch + hp_off + 1] = sr;
+            }
         }
     }
 
+    const void *out_ptr = (g_hw_format == SND_PCM_FORMAT_S16_LE) ? (const void *)g_mix_buf16 : (const void *)g_mix_buf;
+
     g_write_count++;
     snd_pcm_sframes_t written = 0;
-    /* Output all 4 channels to real hardware */
     if (g_real_playback && real_snd_pcm_writei) {
-        written = real_snd_pcm_writei(g_real_playback, g_mix4ch, size);
+        written = real_snd_pcm_writei(g_real_playback, out_ptr, size);
         if (written < 0) {
             if (real_snd_pcm_prepare)
                 real_snd_pcm_prepare(g_real_playback);
-            written = real_snd_pcm_writei(g_real_playback, g_mix4ch, size);
+            written = real_snd_pcm_writei(g_real_playback, out_ptr, size);
         }
     } else {
-        /* Safety sleep to pace real-time audio threads if hardware is delayed */
         usleep(size * 1000000 / 44100);
     }
 
     if ((g_write_count % 500) == 1) {
-        alog("audioshim: writei #%lu frames=%lu written=%ld peak_m=%d peak_hp=%d\n",
-             g_write_count, size, (long)written, s_peak_master, s_peak_hp);
+        alog("audioshim: writei #%lu dev=%s ch=%d fmt=%d frames=%lu written=%ld peak_m=%d peak_hp=%d\n",
+             g_write_count, g_alsa_dev, ch, g_hw_format, size, (long)written, s_peak_master, s_peak_hp);
         s_peak_master = 0;
         s_peak_hp = 0;
     }
@@ -494,7 +698,6 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, snd_pcm_ufr
 
 snd_pcm_sframes_t snd_pcm_readi(snd_pcm_t *pcm, void *buffer, snd_pcm_uframes_t size)
 {
-    /* Always provide clean silence for capture to guarantee zero read errors */
     if (buffer && size > 0)
         memset(buffer, 0, size * 8);
     return size;
@@ -506,7 +709,10 @@ int snd_ctl_open(snd_ctl_t **ctl, const char *name, int mode)
 {
     init_real_alsa();
     alog("audioshim: snd_ctl_open(name='%s', mode=%d)\n", name ? name : "null", mode);
-    if (real_snd_ctl_open && name && (strstr(name, "hw:1") || strstr(name, "hw:0") || strstr(name, "default"))) {
+    char hw_match[16];
+    snprintf(hw_match, sizeof(hw_match), "hw:%d", g_card_idx);
+    if (real_snd_ctl_open && name &&
+        (strstr(name, hw_match) || strstr(name, "hw:1") || strstr(name, "hw:0") || strstr(name, "default"))) {
         int err = real_snd_ctl_open(ctl, name, mode);
         if (err == 0) return 0;
     }
@@ -552,7 +758,7 @@ int sched_setscheduler(pid_t pid, int policy, const void *param)
 int pthread_setschedparam(pthread_t thread, int policy, const void *param)
 {
     (void)thread; (void)policy; (void)param;
-    return 0; /* completely disable SCHED_FIFO/SCHED_RR starvation */
+    return 0;
 }
 
 int pthread_setschedprio(pthread_t thread, int prio)
@@ -572,5 +778,3 @@ int pthread_attr_setschedparam(void *attr, const void *param)
     (void)attr; (void)param;
     return 0;
 }
-
-

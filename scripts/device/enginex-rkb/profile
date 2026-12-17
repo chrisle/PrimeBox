@@ -1,0 +1,8 @@
+# EnvironmentFile loaded by enginex-rkb.service (dual-os-switch contract)
+# Note: Do not override PATH, unit names, runtime paths, or ENGINEX_RKB_MANAGED.
+PRIMEBOX_DEVICE=JC11
+DFB_CONVERT_32=1
+USBWATCH_MODE=all
+JOG_PPR=512
+JOG_VERBOSE=0
+TEMPO_VERBOSE=0

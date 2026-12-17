@@ -1,15 +1,15 @@
 # PrimeBox
 
-**Run the Pioneer DJ XDJ-RX3 *rekordbox* standalone player on a Denon DJ Prime GO.**
+**Run the Pioneer DJ XDJ-RX3 *rekordbox* standalone player on a Denon DJ Prime GO (`JP11`) or Denon DJ Prime 4 1st Gen (`JC11`).**
 
 PrimeBox documents and reproduces how the ARM32 `rekordbox` player application
 (`rbp`) extracted from **XDJ-RX3 firmware v1.20** is made to run, natively and
-fully usable, on a **Denon DJ Prime GO** (Rockchip RK3288) that ships with
-Denon's Engine OS.
+fully usable, on **Denon DJ Prime GO / Prime 4** (Rockchip RK3288) hardware that
+ships with Denon's Engine OS.
 
-Everything on the Prime GO works: the 7″ touchscreen, all buttons / knobs /
-faders / jog wheels, the rear USB-A rekordbox library, the scrolling waveforms,
-and real 4-channel audio out of the master and headphone outputs.
+Everything works: the touchscreen, all buttons / knobs / faders / jog wheels,
+FX OLEDs (Prime 4), external USB / SD rekordbox libraries, scrolling waveforms,
+and real multi-channel audio out of the master and headphone outputs.
 
 > PrimeBox is an **interoperability / preservation** project. It contains **no
 > Pioneer/AlphaTheta firmware, no `rbp` binary, no Denon software and no
@@ -23,13 +23,14 @@ and real 4-channel audio out of the master and headphone outputs.
 | Subsystem | State | Doc |
 |---|---|---|
 | Firmware (`.UPD`) extraction | ✅ Working | [docs/01](docs/01-firmware-extraction.md) |
-| Display / rotation (800×1280 portrait fb → 1280×800 UI) | ✅ Working | [docs/03](docs/03-display.md) |
-| Touchscreen (ILI2117) | ✅ Working | [docs/04](docs/04-touchscreen.md) |
-| Buttons / knobs / faders / jog | ✅ Working | [docs/05](docs/05-controls.md) |
-| USB stick + rekordbox DB (`export.pdb`) | ✅ Working | [docs/06](docs/06-usb.md) |
-| Audio (44.1 kHz, master + headphones, mixer, EQ, xfader) | ✅ Working | [docs/07](docs/07-audio.md) |
+| Display / rotation (800×1280 portrait fb or 1280×800 → RGB32) | ✅ Working | [docs/03](docs/03-display.md) |
+| Touchscreen (evdev → tsc2007 auto-probe + rotation) | ✅ Working | [docs/04](docs/04-touchscreen.md) |
+| Buttons / knobs / faders / jog (Prime GO & Prime 4 JC11) | ✅ Working | [docs/05](docs/05-controls.md) |
+| USB stick / SD + rekordbox DB (`export.pdb`) | ✅ Working | [docs/06](docs/06-usb.md) |
+| Audio (44.1 kHz, master + headphones, multi-ch ALSA / XMOS) | ✅ Working | [docs/07](docs/07-audio.md) |
 | Beat FX + Sound Color FX | ✅ Working | [docs/08](docs/08-effects.md) |
 | Boot launcher integration | ✅ Working | [docs/09](docs/09-runtime-launcher.md) |
+| Denon Prime 4 (1st Gen, `JC11`) & Ubuntu build script | ✅ Added | [docs/12](docs/12-prime4.md) |
 
 The authoritative "how it works" is the documentation in [`docs/`](docs/).
 It describes the one working design — not the dead ends along the way.
@@ -48,43 +49,34 @@ It describes the one working design — not the dead ends along the way.
        └──────────────────────┬───────────────────────┘
                               │  rbp-audio
                               ▼
-   Denon Prime GO  ──  soft-float glibc-2.13 chroot  ──  rbp
+Denon Prime GO/4 ──  soft-float glibc-2.13 chroot  ──  rbp
         │                    ( /data/rbx3-run )
         │
-        ├── display   : rebuilt DirectFB fbdev module (rotate + force real fb format)
-        ├── touch     : fbshim-tsc.so  (ILI2117 evdev → RX3 tsc2007 protocol)
-        ├── controls  : knobshim2.so   (Prime GO MIDI → rbp keycodes)
-        ├── audio     : audioshim.so   (JUCE/ALSA → hw:1,0 4-channel JP11 codec)
-        ├── usb       : usb-watch.sh + native DeviceSQL import
+        ├── display   : rebuilt DirectFB fbdev module (RGB565→RGB32 + rotation)
+        ├── touch     : fbshim-tsc.so  (evdev auto-probe → RX3 tsc2007 protocol)
+        ├── controls  : knobshim2.so   (Prime GO / Prime 4 JC11 MIDI + SysEx → rbp)
+        ├── audio     : audioshim.so   (JUCE/ALSA → JP11 / XMOS USB multi-ch audio)
+        ├── usb/sd    : usb-watch.sh + native DeviceSQL import
         └── daemons   : edb_streamd, systemd launcher entry
 ```
 
 ---
 
-## Quick start
+## Quick start (Ubuntu single-command builder)
 
-Full instructions live in **[TUTORIAL.md](TUTORIAL.md)**. The short version:
+Full instructions live in **[TUTORIAL.md](TUTORIAL.md)** and **[docs/12-prime4.md](docs/12-prime4.md)**.
 
 ```bash
-# 0. prerequisites: arm-linux-gnueabi-gcc, docker, rust, patchelf
-./tools/get-firmware.sh ~/xdjrx3-fw        # official XDJ-RX3 v1.20 .UPD
-#    supply the firmware key at keys/aes256.key (see keys/README.md)
+# 1. One-time root setup (checks existing tools, installs only missing packages,
+#    and caches offline Rust crates + DirectFB 1.4.16 source):
+sudo ./scripts/build-primebox.sh --install-deps
 
-# 1. decrypt .UPD -> ISO, then extract it (see the tutorial)
-cd tools/rx3dec && cargo build --release && cd ../..
-./tools/rx3dec/target/release/rx3dec \
-    ~/xdjrx3-fw/XDJ-RX3_v120/XDJ-RX3.UPD keys/aes256.key extracted/XDJRX3.iso
-7z x extracted/XDJRX3.iso -oextracted/XDJRX3
+# 2. Build in one command (works in isolated / non-root environments):
+./scripts/build-primebox.sh --target=prime4   # or --target=primego
 
-# 2. patch the player
-python3 tools/patch-rbp/rbp_patch.py extracted/XDJRX3/pdj/rbp -o extracted/rbp-audio
-
-# 3. build the ARM32 shims (soft-float, glibc 2.13 ABI)
-make -C scripts/shims RX3="$PWD/extracted/XDJRX3-rootfs"
-
-# 4. copy the payload to the Prime GO and run the launcher
-scp deploy/* root@YOUR_PRIMEGO:/data/
-ssh root@YOUR_PRIMEGO 'sh /data/start-rb.sh'
+# 3. Copy the packaged payload to your Denon unit and launch:
+scp deploy/prime4/* root@YOUR_PRIME4:/data/
+ssh root@YOUR_PRIME4 'sh /data/start-rb.sh'
 ```
 
 ---

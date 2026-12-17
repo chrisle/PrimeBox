@@ -21,6 +21,7 @@ and works — not exploratory dead ends.
 | 09 | [Runtime & launcher](09-runtime-launcher.md) | boot flow, daemons, launcher menu |
 | 10 | [Memory map](10-memory-map.md) | runtime addresses and patch reference |
 | 11 | [Troubleshooting](11-troubleshooting.md) | symptoms → cause → fix |
+| 12 | [Denon Prime 4 (JC11)](12-prime4.md) | Prime 4 MIDI/SysEx, XMOS audio, storage, Ubuntu builder |
 
 ## Conventions
 

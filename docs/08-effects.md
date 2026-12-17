@@ -107,3 +107,22 @@ CH indicator     → MST
 With `KNOB_VERBOSE=1`, `/tmp/knobshim.log` shows the sent keycodes. If FX
 ON/OFF does nothing, the wrong key (`0x448b`) is being sent — the enable toggle
 is `0x448d`.
+
+## 4. Denon Prime 4 (JC11) 8-OLED & dual FX strip workflow
+
+Because the XDJ-RX3 `rbp` runtime provides **one** Beat FX unit and **six** Sound
+Color FX (`Filter`, `Dub Echo`, `Sweep`, `Noise`, `Space`, `Crush`), `knobshim2`
+splits the Prime 4's two FX strips logically instead of cloning duplicate Beat FX
+controls:
+
+* **FX1 strip (`ch 6`, `oled[0..3]`) — Dedicated Beat FX**:
+  * `oled[0]` (`CC 1`): active Beat FX name (`SHIFT + CC 1` adjusts OLED text locally to re-align after a touchscreen tap).
+  * `oled[1]` (`CC 2` / `Note 7` / `Note 8`): FX Time % bar + `TAP!` indicator + Reset to `MASTER`.
+  * `oled[2]` (`CC 3` + Mixer `Note 1` FX1 Assign): Beat FX target channel (`CH 1`, `CH 2`, `MST`, `MIC`).
+  * `oled[3]` (`CC 4` / `Note 9/10` / `Note 6`): Beat fraction (`1/16..8/1`) + `ON/OFF` + live Wet/Dry bar.
+* **FX2 strip (`ch 7`, `oled[4..7]`) — Sound Color FX Studio + Monitors**:
+  * `oled[4]` (`CC 1` / `Note 6` + Global Sweep `ch 15 Note 12..15`): selects all 6 RX3 Color FX modes (unlocking `SPACE` & `CRUSH`) and toggles ON/OFF.
+  * `oled[5]` (`CC 2` / `Note 7` / `Note 8`): live Ch 1 Sweep knob bipolar meter + `K_EFFECTQUANT` toggle (`Note 7`) + Reset to `FILTER` (`Note 8`).
+  * `oled[6]` (`CC 3`): live Ch 2 Sweep knob bipolar meter + shared Beat FX Route control.
+  * `oled[7]` (`CC 4` / `Note 9/10`): Beat FX Route + Beat + Active summary (`MST 1/1 *`) and Wet/Dry bar.
+

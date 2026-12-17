@@ -341,7 +341,7 @@ index 36c295e..748b22e 100644
  
       page_size = direct_pagesize();
  
-@@ -515,10 +620,82 @@ system_initialize( CoreDFB *core, void **data )
+@@ -515,10 +620,89 @@ system_initialize( CoreDFB *core, void **data )
                      "Could not disable console acceleration!\n" );
            goto error;
       }
@@ -350,18 +350,24 @@ index 36c295e..748b22e 100644
       dfb_fbdev_var_to_mode( &shared->current_var,
                              &shared->current_mode );
  
-+     /* ROTATION (Prime GO): read DFB_ROTATE env (left/right/180/off) and
-+      * allocate a scratch buffer for the software rotation.
-+      * The actual geometry comes from the layer region config at flip time,
-+      * here we only remember the physical fb geometry. */
-+     shared->rot_deg    = 0;
++     /* ROTATION / RGB32 CONVERSION (Prime GO / Prime 4):
++      * Read DFB_ROTATE env (left/right/180/0/none/off) and DFB_CONVERT_32.
++      * rot_enabled triggers the system-memory triple-buffered RGB565->RGB32
++      * presentation path even when rot_deg == 0 (landscape 1280x800 32bpp). */
++     shared->rot_deg     = 0;
++     shared->rot_enabled = 0;
 +     shared->rot_scratch = NULL;
 +     shared->rot_surface = NULL;
 +     shared->rot_surface_size = 0;
 +     {
-+          const char *rot = getenv( "DFB_ROTATE" );
-+          if (rot && rot[0] && strcmp( rot, "off" ) != 0) {
-+               if (!strcmp( rot, "left" ))
++          const char *rot  = getenv( "DFB_ROTATE" );
++          const char *conv = getenv( "DFB_CONVERT_32" );
++          int want_conv = (conv && atoi( conv ) != 0);
++          if ((rot && rot[0] && strcmp( rot, "off" ) != 0) || want_conv) {
++               shared->rot_enabled = 1;
++               if (!rot || !rot[0] || !strcmp( rot, "none" ) || !strcmp( rot, "off" ) || !strcmp( rot, "0" ))
++                    shared->rot_deg = 0;
++               else if (!strcmp( rot, "left" ))
 +                    shared->rot_deg = 90;
 +               else if (!strcmp( rot, "right" ))
 +                    shared->rot_deg = 270;
@@ -393,7 +399,7 @@ index 36c295e..748b22e 100644
 +                    else
 +                         shared->rot_fpitch = shared->fix.line_length;
 +               }
-+               { FILE*f=fopen("/tmp/dfbdig9.log","a"); if(f){fprintf(f,"ROTINIT: real_fb=%dx%d pitch=%d (orig_var=%dx%d)\n",shared->rot_fw,shared->rot_fh,shared->rot_fpitch,shared->orig_var.xres,shared->orig_var.yres); fclose(f);} }
++               { FILE*f=fopen("/tmp/dfbdig9.log","a"); if(f){fprintf(f,"ROTINIT: real_fb=%dx%d pitch=%d rot_deg=%d (orig_var=%dx%d)\n",shared->rot_fw,shared->rot_fh,shared->rot_fpitch,shared->rot_deg,shared->orig_var.xres,shared->orig_var.yres); fclose(f);} }
 +
 +               /* logical layer geometry (shimmed): orig_var carries the
 +                * logical xres/yres/bpp that rbp believes in. */
@@ -406,15 +412,16 @@ index 36c295e..748b22e 100644
 +                    shared->rot_scratch = malloc( (size_t)lh * lw * lbpp );
 +                    /* system-memory source surface: 3 buffers (triple) of the
 +                     * logical layer frame - keep separate so rbp draws into
-+                     * clean buffers, then we rotate into the fb. */
++                     * clean buffers, then we convert/rotate into the fb. */
 +                    shared->rot_surface = malloc( 3 * (size_t)lh * lw * lbpp );
 +                    shared->rot_surface_size = 3 * lh * lw * lbpp;
 +               }
 +               if (shared->rot_scratch && shared->rot_surface)
-+                    D_INFO( "FBDev/Rotate: rotation %d enabled (fb %dx%d)\n",
++                    D_INFO( "FBDev/Rotate: enabled deg=%d (fb %dx%d)\n",
 +                            shared->rot_deg, shared->rot_fw, shared->rot_fh );
 +               else {
 +                    shared->rot_deg = 0;
++                    shared->rot_enabled = 0;
 +                    if (shared->rot_scratch) { free(shared->rot_scratch); shared->rot_scratch = NULL; }
 +                    if (shared->rot_surface) { free(shared->rot_surface); shared->rot_surface = NULL; }
 +               }
@@ -457,13 +464,13 @@ index 36c295e..748b22e 100644
            else {
 -               ret = dfb_fbdev_pan( config->source.x, lock->offset / lock->pitch + config->source.y, true );
 +               int yofs;
-+               if (dfb_fbdev->shared->rot_deg) {
++               if (dfb_fbdev->shared->rot_enabled) {
 +                    /* ROTATION: convert the logical buffer offset to a
 +                     * physical fb row offset (fh rows per buffer). */
 +                    int sw  = config->source.w;
 +                    int sh  = config->source.h;
 +                    int idx = lock->offset / (sw * 4 * sh);
-+                    yofs = idx * dfb_fbdev->shared->orig_var.yres + config->source.y;
++                    yofs = idx * dfb_fbdev->shared->rot_fh + config->source.y;
 +               }
 +               else
 +                    yofs = lock->offset / lock->pitch + config->source.y;
@@ -472,7 +479,7 @@ index 36c295e..748b22e 100644
                 if (ret)
                      return ret;
            }
-@@ -1485,11 +1685,44 @@ primaryFlipRegion( CoreLayer             *layer,
+@@ -1485,11 +1692,43 @@ primaryFlipRegion( CoreLayer             *layer,
           !dfb_config->pollvsync_after)
            dfb_screen_wait_vsync( dfb_screens_at(DSCID_PRIMARY) );
  
@@ -481,11 +488,10 @@ index 36c295e..748b22e 100644
 -                          (flags & DSFLIP_WAITFORSYNC) == DSFLIP_ONSYNC );
 -     if (ret)
 -          return ret;
-+     if (dfb_fbdev->shared->rot_deg) {
-+          /* ROTATION (Prime GO): the layer surface is a logical (swapped)
-+           * buffer (e.g. 1280x800, pitch 5120) inside the fb memory.
-+           * Rotate it in place into the physical fb layout (800x1280,
-+           * pitch 3200) and pan to the fb buffer it lives in. */
++     if (dfb_fbdev->shared->rot_enabled) {
++          /* ROTATION / RGB32 CONVERSION: the layer surface is a logical
++           * buffer in system memory (e.g. 1280x800 RGB565). Convert/rotate it
++           * into the physical fb layout and pan to the target fb buffer. */
 +          FBDevShared *shared = dfb_fbdev->shared;
 +          int sw  = config->width;
 +          int sh  = config->height;
@@ -522,11 +528,11 @@ index 36c295e..748b22e 100644
  
       if ((flags & DSFLIP_WAIT) &&
           (dfb_config->pollvsync_after || !(flags & DSFLIP_ONSYNC)))
-@@ -1542,6 +1775,10 @@ dfb_fbdev_pan( int xoffset, int yoffset, bool onsync )
+@@ -1542,6 +1782,10 @@ dfb_fbdev_pan( int xoffset, int yoffset, bool onsync )
  
       var = &shared->current_var;
  
-+     if (dfb_fbdev->shared->rot_deg && shared->real_var.xres)
++     if (dfb_fbdev->shared->rot_enabled && shared->real_var.xres)
 +          var = &shared->real_var;   /* PATCH: use the REAL fb geometry (the
 +                                        LD_PRELOAD shim may lie to rbp) */
 +
@@ -595,7 +601,7 @@ index 36c295e..748b22e 100644
 +               var.blue           = real.blue;
 +               var.transp         = real.transp;
 +               var.grayscale      = real.grayscale;
-+               if (dfb_fbdev->shared->rot_deg) {
++               if (dfb_fbdev->shared->rot_enabled) {
 +                    var.xres          = real.xres;
 +                    var.yres          = real.yres;
 +                    var.xres_virtual  = real.xres_virtual;
@@ -718,19 +724,21 @@ diff --git a/systems/fbdev/fbdev.h b/systems/fbdev/fbdev.h
 index d2f5be2..e4f0e2e 100644
 --- a/systems/fbdev/fbdev.h
 +++ b/systems/fbdev/fbdev.h
-@@ -98,6 +98,27 @@ typedef struct {
+@@ -98,6 +98,29 @@ typedef struct {
       CoreLayerRegionConfig    config;
- 
+
       SurfaceManager          *manager;
 +
-+     /* ROTATION (Prime GO portrait panel)
-+      * When the layer is presented rotated into the physical fb:
-+      *   rot_deg   = 90 (left/CCW), 270 (right/CW), 180, or 0 = off
-+      *   rot_sw/h  = logical layer surface size (e.g. 1280x800)
-+      *   rot_spitch= logical layer pitch in bytes (e.g. 5120)
-+      *   rot_fw/h  = physical fb size (e.g. 800x1280)
-+      *   rot_fpitch= physical fb line_length (e.g. 3200)
-+      *   rot_scratch = scratch buffer for the software rotation */
++     /* ROTATION / CONVERSION (Prime GO / Prime 4)
++      * When the layer is presented rotated or converted into the physical fb:
++      *   rot_enabled = 1 when conversion/rotation buffer is active
++      *   rot_deg     = 90 (left/CCW), 270 (right/CW), 180, or 0 = unrotated
++      *   rot_sw/h    = logical layer surface size (e.g. 1280x800)
++      *   rot_spitch  = logical layer pitch in bytes (e.g. 5120)
++      *   rot_fw/h    = physical fb size (e.g. 800x1280 or 1280x800)
++      *   rot_fpitch  = physical fb line_length (e.g. 3200 or 5120)
++      *   rot_scratch = scratch buffer for the software rotation/conversion */
++     int                      rot_enabled;
 +     int                      rot_deg;
 +     int                      rot_sw;
 +     int                      rot_sh;
@@ -756,10 +764,10 @@ index 65ef3d7..5c9dd81 100644
  
 -          lock->pitch  = shared->fix.line_length;
 -          lock->offset = index * allocation->config.size.h * lock->pitch;
-+          if (dfb_fbdev->shared->rot_deg) {
-+               /* ROTATION (Prime GO): the primary layer surface is the
-+                * swapped/logical geometry.  Pitch depends on the layer
-+                * pixel format (RGB16 => 2 Bpp, RGB32 => 4 Bpp). */
++          if (dfb_fbdev->shared->rot_enabled) {
++               /* ROTATION / CONVERSION: the primary layer surface is the
++                * logical geometry. Pitch depends on the layer pixel format
++                * (RGB16 => 2 Bpp, RGB32 => 4 Bpp). */
 +               int bpp = DFB_BITS_PER_PIXEL(allocation->config.format) / 8;
 +               if (bpp < 2) bpp = 4;             /* safety */
 +               lock->pitch  = allocation->config.size.w * bpp;
@@ -787,11 +795,11 @@ index 65ef3d7..5c9dd81 100644
       lock->addr = dfb_fbdev->framebuffer_base + lock->offset;
       lock->phys = dfb_fbdev->shared->fix.smem_start + lock->offset;
  
-+     /* ROTATION (Prime GO): the primary layer surface lives in SYSTEM memory
++     /* ROTATION / CONVERSION: the primary layer surface lives in SYSTEM memory
 +      * (a clean buffer separate from the fb), so rbp draws there without
-+      * clobbering the fb destination we rotate into. */
++      * clobbering the fb destination we convert/rotate into. */
 +     if ((allocation->type & CSTF_LAYER && allocation->resource_id == DLID_PRIMARY) &&
-+         dfb_fbdev->shared->rot_deg && dfb_fbdev->shared->rot_surface)
++         dfb_fbdev->shared->rot_enabled && dfb_fbdev->shared->rot_surface)
 +          lock->addr = (char*)dfb_fbdev->shared->rot_surface + lock->offset;
 +
 +     /* dump first non-primary surface for diagnosis */

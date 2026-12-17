@@ -1,0 +1,475 @@
+#!/usr/bin/env bash
+# =============================================================================
+# build-primebox.sh — Single-command Ubuntu builder for PrimeBox (Prime 4 / GO)
+#
+# Typical workflow:
+#   1) One-time root setup (installs ONLY missing Ubuntu packages + caches offline
+#      Rust crates & DirectFB source so isolated non-root agents can build offline):
+#        sudo ./scripts/build-primebox.sh --install-deps
+#
+#   2) Isolated / non-root / single-command build (auto-checks deps & builds):
+#        ./scripts/build-primebox.sh --target=prime4
+#
+#   Or run once as root without flags to install missing deps AND build at once:
+#        sudo ./scripts/build-primebox.sh
+#
+# Options:
+#   --install-deps       Check dependencies and install missing ones (needs root),
+#                        plus vendor Cargo crates & cache DirectFB 1.4.16 source
+#   --check              Only check dependencies and exit 0 (ok) or 1 (missing)
+#   --no-install         Do not run apt-get even if root
+#   --target=NAME        prime4 (JC11, default), primego (JP11), or all
+#   --rx3=PATH           Path to extracted XDJ-RX3 rootfs (auto-detected)
+#   --upd=PATH           Path to XDJ-RX3 .UPD firmware file (optional)
+#   --key=PATH           Path to keys/aes256.key (default: keys/aes256.key)
+#   --directfb-src=PATH  Path to DirectFB 1.4.16 source tree (optional)
+#   --skip-directfb      Skip building libdirectfb_fbdev.so
+#   -h, --help           Show this help
+# =============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CACHE_DIR="$REPO_ROOT/.cache"
+
+TARGET="prime4"
+MODE="auto"          # auto | install-deps | check
+NO_INSTALL=0
+SKIP_DIRECTFB=0
+RX3_ROOTFS="${RX3_ROOTFS:-}"
+UPD_PATH="${UPD_PATH:-}"
+KEY_PATH="${KEY_PATH:-$REPO_ROOT/keys/aes256.key}"
+DIRECTFB_SRC="${DIRECTFB_SRC:-}"
+
+for arg in "$@"; do
+  case "$arg" in
+    --install-deps)      MODE="install-deps" ;;
+    --check)             MODE="check" ;;
+    --no-install)        NO_INSTALL=1 ;;
+    --skip-directfb)     SKIP_DIRECTFB=1 ;;
+    --target=*)          TARGET="${arg#*=}" ;;
+    --rx3=*)             RX3_ROOTFS="${arg#*=}" ;;
+    --upd=*)             UPD_PATH="${arg#*=}" ;;
+    --key=*)             KEY_PATH="${arg#*=}" ;;
+    --directfb-src=*)    DIRECTFB_SRC="${arg#*=}" ;;
+    -h|--help)
+      sed -n '2,28p' "$0" | sed 's/^# \?//'
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$TARGET" in
+  prime4|JC11|jc11)    TARGET="prime4" ;;
+  primego|JP11|jp11)   TARGET="primego" ;;
+  all)                 TARGET="all" ;;
+  *)
+    echo "Invalid --target='$TARGET'. Expected prime4, primego, or all." >&2
+    exit 2
+    ;;
+esac
+
+log()  { printf '[primebox] %s\n' "$*"; }
+warn() { printf '[primebox][WARN] %s\n' "$*" >&2; }
+err()  { printf '[primebox][ERROR] %s\n' "$*" >&2; }
+
+# Ensure common user toolchains (e.g. ~/.cargo/bin) are visible
+export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
+
+# -----------------------------------------------------------------------------
+# 1. Dependency checking (respects already-installed binaries/packages)
+# -----------------------------------------------------------------------------
+has_dpkg() {
+  command -v dpkg-query >/dev/null 2>&1 &&
+    dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q '^install ok installed$'
+}
+
+MISSING_PKGS=()
+
+check_cmd_or_pkg() {
+  local cmd="$1"
+  local pkg="$2"
+  local label="${3:-$1}"
+  if command -v "$cmd" >/dev/null 2>&1; then
+    printf '  [OK]      %-28s (%s)\n' "$label" "$(command -v "$cmd")"
+  else
+    printf '  [MISSING] %-28s -> apt package: %s\n' "$label" "$pkg"
+    MISSING_PKGS+=("$pkg")
+  fi
+}
+
+check_pkg_only() {
+  local pkg="$1"
+  local check_file="${2:-}"
+  if { [ -n "$check_file" ] && [ -e "$check_file" ]; } || has_dpkg "$pkg"; then
+    printf '  [OK]      %-28s (package %s)\n' "$pkg" "$pkg"
+  else
+    printf '  [MISSING] %-28s -> apt package: %s\n' "$pkg" "$pkg"
+    MISSING_PKGS+=("$pkg")
+  fi
+}
+
+check_dependencies() {
+  MISSING_PKGS=()
+  log "Checking Ubuntu build dependencies..."
+
+  check_cmd_or_pkg arm-linux-gnueabi-gcc     gcc-arm-linux-gnueabi     "ARM soft-float C compiler"
+  check_cmd_or_pkg arm-linux-gnueabi-objdump binutils-arm-linux-gnueabi "ARM binutils"
+  check_pkg_only   libc6-dev-armel-cross     "/usr/arm-linux-gnueabi/include/stdio.h"
+  check_cmd_or_pkg gcc                       gcc                       "Host C compiler"
+  check_cmd_or_pkg make                      make                      "GNU Make"
+  check_cmd_or_pkg cargo                     cargo                     "Rust Cargo"
+  check_cmd_or_pkg rustc                     rustc                     "Rust compiler"
+  check_cmd_or_pkg python3                   python3                   "Python 3"
+  check_cmd_or_pkg patchelf                  patchelf                  "patchelf"
+  check_cmd_or_pkg 7z                        p7zip-full                "7-Zip (ISO extraction)"
+  check_cmd_or_pkg autoconf                  autoconf                  "autoconf (DirectFB)"
+  check_cmd_or_pkg automake                  automake                  "automake (DirectFB)"
+  check_cmd_or_pkg libtoolize                libtool                   "libtool (DirectFB)"
+  check_cmd_or_pkg pkg-config                pkg-config                "pkg-config"
+  check_cmd_or_pkg git                       git                       "git"
+  check_cmd_or_pkg curl                      curl                      "curl"
+  check_cmd_or_pkg file                      file                      "file"
+  check_pkg_only   linux-libc-dev            "/usr/include/sound/asequencer.h"
+
+  # Deduplicate MISSING_PKGS cleanly
+  if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+    mapfile -t MISSING_PKGS < <(printf '%s\n' "${MISSING_PKGS[@]}" | awk '!seen[$0]++')
+  fi
+}
+
+install_missing_dependencies() {
+  if [ "${#MISSING_PKGS[@]}" -eq 0 ]; then
+    log "All required dependencies are already installed."
+    return 0
+  fi
+
+  if [ "$(id -u)" -ne 0 ]; then
+    err "Missing packages: ${MISSING_PKGS[*]}"
+    err "Run once as root to install missing dependencies:"
+    err "  sudo $0 --install-deps"
+    return 1
+  fi
+
+  if ! command -v apt-get >/dev/null 2>&1; then
+    err "apt-get not found; please install manually: ${MISSING_PKGS[*]}"
+    return 1
+  fi
+
+  log "Installing missing packages: ${MISSING_PKGS[*]}"
+  DEBIAN_FRONTEND=noninteractive apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING_PKGS[@]}"
+}
+
+prepare_offline_cache() {
+  mkdir -p "$CACHE_DIR"
+
+  # 1) Pre-vendor Cargo crates for rx3dec so isolated/offline non-root builds work
+  if command -v cargo >/dev/null 2>&1 && [ ! -d "$CACHE_DIR/vendor" ]; then
+    log "Caching Rust crates for tools/rx3dec into .cache/vendor ..."
+    if (cd "$REPO_ROOT/tools/rx3dec" && cargo vendor "$CACHE_DIR/vendor" > "$CACHE_DIR/cargo-vendor.toml" 2>/dev/null); then
+      chmod -R a+rX "$CACHE_DIR/vendor" "$CACHE_DIR/cargo-vendor.toml" 2>/dev/null || true
+      log "Rust crates vendored cleanly into .cache/vendor."
+    else
+      warn "Could not vendor Rust crates (no internet or crates not cached); non-offline cargo will still work if online."
+      rm -rf "$CACHE_DIR/vendor" "$CACHE_DIR/cargo-vendor.toml"
+    fi
+  fi
+
+  # 2) Cache DirectFB 1.4.16 source tree into .cache/directfb-1.4.16 for offline DirectFB builds
+  if [ "$SKIP_DIRECTFB" -eq 0 ] && [ ! -d "$CACHE_DIR/directfb-1.4.16" ]; then
+    if command -v git >/dev/null 2>&1; then
+      log "Cloning DirectFB v1.4.16 into .cache/directfb-1.4.16 ..."
+      if git clone --depth 1 --branch v1.4.16 https://github.com/deniskropp/DirectFB.git "$CACHE_DIR/directfb-1.4.16" 2>/dev/null; then
+        chmod -R a+rX "$CACHE_DIR/directfb-1.4.16" 2>/dev/null || true
+        log "DirectFB v1.4.16 cached cleanly."
+      else
+        warn "Could not clone DirectFB v1.4.16 (offline?); skipping cache."
+        rm -rf "$CACHE_DIR/directfb-1.4.16"
+      fi
+    fi
+  fi
+}
+
+check_dependencies
+
+if [ "$MODE" = "check" ]; then
+  if [ "${#MISSING_PKGS[@]}" -eq 0 ]; then
+    log "Dependency check PASSED."
+    exit 0
+  else
+    err "Dependency check FAILED. Missing: ${MISSING_PKGS[*]}"
+    exit 1
+  fi
+fi
+
+if [ "$MODE" = "install-deps" ]; then
+  install_missing_dependencies
+  prepare_offline_cache
+  log "Root dependency setup & offline cache preparation complete."
+  log "Now any isolated/non-root agent can build with: ./scripts/build-primebox.sh --target=$TARGET"
+  exit 0
+fi
+
+# MODE == auto
+if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+  if [ "$(id -u)" -eq 0 ] && [ "$NO_INSTALL" -eq 0 ]; then
+    install_missing_dependencies
+    prepare_offline_cache
+  else
+    err "Cannot build: missing packages (${MISSING_PKGS[*]})."
+    err "Run once as root first: sudo $0 --install-deps"
+    exit 1
+  fi
+elif [ "$(id -u)" -eq 0 ] && [ "$NO_INSTALL" -eq 0 ]; then
+  prepare_offline_cache
+fi
+
+# -----------------------------------------------------------------------------
+# 2. Build tools/rx3dec (Rust, works offline if .cache/vendor exists)
+# -----------------------------------------------------------------------------
+log "Building tools/rx3dec..."
+RX3DEC_BIN="$REPO_ROOT/tools/rx3dec/target/release/rx3dec"
+if [ -d "$CACHE_DIR/vendor" ] && [ -s "$CACHE_DIR/cargo-vendor.toml" ]; then
+  CARGO_TEMP_CFG="$REPO_ROOT/tools/rx3dec/.cargo-offline.toml"
+  cp "$CACHE_DIR/cargo-vendor.toml" "$CARGO_TEMP_CFG"
+  trap 'rm -f "$REPO_ROOT/tools/rx3dec/.cargo-offline.toml"' EXIT
+  (cd "$REPO_ROOT/tools/rx3dec" && cargo build --release --offline --config "$CARGO_TEMP_CFG")
+  rm -f "$CARGO_TEMP_CFG"
+else
+  (cd "$REPO_ROOT/tools/rx3dec" && cargo build --release)
+fi
+[ -x "$RX3DEC_BIN" ] || { err "rx3dec binary not produced"; exit 1; }
+log "Built $RX3DEC_BIN"
+
+# -----------------------------------------------------------------------------
+# 3. Locate or extract XDJ-RX3 rootfs + rbp-audio
+# -----------------------------------------------------------------------------
+detect_rx3_rootfs() {
+  if [ -n "$RX3_ROOTFS" ] && [ -f "$RX3_ROOTFS/lib/libc.so.6" ]; then
+    echo "$RX3_ROOTFS"
+    return 0
+  fi
+  for cand in \
+    "$REPO_ROOT/extracted/XDJRX3-rootfs" \
+    "$REPO_ROOT/extracted/XDJRX3" \
+    "$REPO_ROOT/extracted/rootfs"; do
+    if [ -f "$cand/lib/libc.so.6" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if ! RX3_ROOTFS="$(detect_rx3_rootfs)"; then
+  # Try auto-extracting if UPD_PATH and KEY_PATH are supplied
+  if [ -n "$UPD_PATH" ] && [ -f "$UPD_PATH" ] && [ -f "$KEY_PATH" ]; then
+    log "Decrypting and extracting XDJ-RX3 firmware from $UPD_PATH..."
+    mkdir -p "$REPO_ROOT/extracted/XDJRX3"
+    "$RX3DEC_BIN" "$UPD_PATH" "$KEY_PATH" "$REPO_ROOT/extracted/XDJRX3.iso"
+    7z x -y "$REPO_ROOT/extracted/XDJRX3.iso" -o"$REPO_ROOT/extracted/XDJRX3" >/dev/null
+    RX3_ROOTFS="$(detect_rx3_rootfs || true)"
+  fi
+fi
+
+RBP_PATCHED="$REPO_ROOT/extracted/rbp-audio"
+if [ -n "$RX3_ROOTFS" ]; then
+  STOCK_RBP=""
+  for cand in "$RX3_ROOTFS/root/pdj/rbp" "$RX3_ROOTFS/pdj/rbp" "$REPO_ROOT/extracted/XDJRX3/pdj/rbp"; do
+    if [ -f "$cand" ]; then
+      STOCK_RBP="$cand"
+      break
+    fi
+  done
+  if [ -n "$STOCK_RBP" ]; then
+    log "Patching rbp ($STOCK_RBP -> $RBP_PATCHED)..."
+    mkdir -p "$(dirname "$RBP_PATCHED")"
+    python3 "$REPO_ROOT/tools/patch-rbp/rbp_patch.py" "$STOCK_RBP" -o "$RBP_PATCHED"
+  fi
+fi
+
+# -----------------------------------------------------------------------------
+# 4. Compile ARM32 soft-float static tools & shims
+# -----------------------------------------------------------------------------
+log "Building static ARM32 test/debug helpers (seqinject2, udplog)..."
+make -C "$REPO_ROOT/scripts/shims" seqinject2 udplog
+
+SHIMS_BUILT=0
+if [ -n "$RX3_ROOTFS" ] && [ -f "$RX3_ROOTFS/lib/libdl.so.2" ]; then
+  log "Building ARM32 soft-float LD_PRELOAD shims against RX3 sysroot: $RX3_ROOTFS"
+  make -C "$REPO_ROOT/scripts/shims" clean
+  make -C "$REPO_ROOT/scripts/shims" all check RX3="$RX3_ROOTFS"
+
+  # Fail if any GLIBC > 2.7 sneaks in
+  for f in knobshim2.so audioshim.so fbshim-tsc.so gpioshim.so tscshim.so crashcatch.so; do
+    BAD_VER=$(arm-linux-gnueabi-objdump -T "$REPO_ROOT/scripts/shims/$f" 2>/dev/null \
+      | grep -oE 'GLIBC_[0-9]+\.[0-9]+' \
+      | awk -F_ '$2+0 > 2.7 {print}' || true)
+    if [ -n "$BAD_VER" ]; then
+      err "$f references unsupported GLIBC > 2.7 symbols: $BAD_VER"
+      exit 1
+    fi
+    if arm-linux-gnueabi-readelf -A "$REPO_ROOT/scripts/shims/$f" 2>/dev/null | grep -qi 'Tag_ABI_VFP_args'; then
+      err "$f is hard-float (must be soft-float EABI5)"
+      exit 1
+    fi
+  done
+  SHIMS_BUILT=1
+else
+  warn "RX3 rootfs not found (set --rx3=PATH or place extracted rootfs in extracted/XDJRX3-rootfs)."
+  warn "Running ARM32 soft-float object compilation check on all C shims (no proprietary sysroot needed)..."
+  OBJ_DIR="$CACHE_DIR/shim-objs"
+  mkdir -p "$OBJ_DIR"
+  for src in "$REPO_ROOT"/scripts/shims/*.c; do
+    base="$(basename "$src" .c)"
+    arm-linux-gnueabi-gcc -O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector \
+      -fPIC -Wall -Wextra -Wno-unused-parameter -c "$src" -o "$OBJ_DIR/$base.o"
+    if arm-linux-gnueabi-readelf -A "$OBJ_DIR/$base.o" 2>/dev/null | grep -qi 'Tag_ABI_VFP_args'; then
+      err "$base.o is hard-float!"
+      exit 1
+    fi
+  done
+  log "All C shims compiled cleanly to ARMv5T soft-float object files in $OBJ_DIR."
+fi
+
+# -----------------------------------------------------------------------------
+# 5. Build patched DirectFB fbdev module (if DirectFB src + RX3 sysroot present)
+# -----------------------------------------------------------------------------
+DFB_SO_OUT="$CACHE_DIR/libdirectfb_fbdev-rot16.so"
+if [ "$SKIP_DIRECTFB" -eq 0 ] && [ -n "$RX3_ROOTFS" ]; then
+  if [ -z "$DIRECTFB_SRC" ] && [ -d "$CACHE_DIR/directfb-1.4.16" ]; then
+    DIRECTFB_SRC="$CACHE_DIR/directfb-1.4.16"
+  fi
+  if [ -n "$DIRECTFB_SRC" ] && [ -d "$DIRECTFB_SRC" ]; then
+    log "Building patched DirectFB 1.4.16 fbdev module from $DIRECTFB_SRC..."
+    DFB_WORK="$CACHE_DIR/directfb-build"
+    rm -rf "$DFB_WORK"
+    cp -a "$DIRECTFB_SRC" "$DFB_WORK"
+    (
+      cd "$DFB_WORK"
+      patch -p1 < "$REPO_ROOT/tools/build-directfb/directfb-full.diff"
+
+      # Provide glibc 2.13 compat_shim.c expected by systems/fbdev/Makefile.am
+      if [ ! -f systems/fbdev/compat_shim.c ]; then
+        cat > systems/fbdev/compat_shim.c <<'CEOF'
+#define _GNU_SOURCE
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+int __fxstat(int ver, int fd, struct stat *buf)
+{
+    (void)ver;
+    return (int)syscall(SYS_fstat, fd, buf);
+}
+
+int fstat(int fd, struct stat *buf)
+{
+    return (int)syscall(SYS_fstat, fd, buf);
+}
+
+unsigned long __fdelt_chk(unsigned long d)
+{
+    return d / (8 * sizeof(unsigned long));
+}
+CEOF
+      fi
+
+      export CC=arm-linux-gnueabi-gcc
+      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector --sysroot=$RX3_ROOTFS"
+      export LDFLAGS="--sysroot=$RX3_ROOTFS -Wl,-rpath-link,$RX3_ROOTFS/lib:$RX3_ROOTFS/usr/lib"
+      ./autogen.sh \
+        --host=arm-linux-gnueabi \
+        --prefix=/usr \
+        --disable-x11 --disable-sdl --disable-vnc --disable-avifile \
+        --with-gfxdrivers=none \
+        --disable-osx --disable-devmem >/dev/null
+      make -j"$(nproc)" -C systems/fbdev libdirectfb_fbdev.la
+      for s in libdirect-1.4.so.6 libfusion-1.4.so.6 libdirectfb-1.4.so.6; do
+        patchelf --replace-needed "$s" "${s%.6}.0" systems/fbdev/.libs/libdirectfb_fbdev.so 2>/dev/null || true
+      done
+      cp systems/fbdev/.libs/libdirectfb_fbdev.so "$DFB_SO_OUT"
+    )
+    log "Built DirectFB module: $DFB_SO_OUT"
+  else
+    warn "DirectFB source not cached; skipping libdirectfb_fbdev.so build (run --install-deps or pass --directfb-src=PATH)."
+  fi
+fi
+
+# -----------------------------------------------------------------------------
+# 6. Package deploy bundle(s)
+# -----------------------------------------------------------------------------
+package_target() {
+  local tgt="$1"
+  local dev_code="JP11"
+  local watch_mode="rear"
+  if [ "$tgt" = "prime4" ]; then
+    dev_code="JC11"
+    watch_mode="all"
+  fi
+
+  local out="$REPO_ROOT/deploy/$tgt"
+  mkdir -p "$out"
+
+  cp "$REPO_ROOT/scripts/device/fix-dev.sh" \
+     "$REPO_ROOT/scripts/device/usb-watch.sh" \
+     "$REPO_ROOT/scripts/device/start-rb.sh" \
+     "$REPO_ROOT/scripts/device/restart-knob2.sh" \
+     "$REPO_ROOT/scripts/device/launcher.conf" \
+     "$out/"
+  chmod +x "$out/"*.sh
+
+  cp "$REPO_ROOT/scripts/shims/seqinject2" "$REPO_ROOT/scripts/shims/udplog" "$out/"
+
+  if [ "$SHIMS_BUILT" -eq 1 ]; then
+    cp "$REPO_ROOT/scripts/shims/knobshim2.so" \
+       "$REPO_ROOT/scripts/shims/audioshim.so" \
+       "$REPO_ROOT/scripts/shims/fbshim-tsc.so" \
+       "$REPO_ROOT/scripts/shims/crashcatch.so" \
+       "$out/"
+  fi
+
+  if [ -f "$RBP_PATCHED" ]; then
+    cp "$RBP_PATCHED" "$out/rbp-audio"
+    chmod 755 "$out/rbp-audio"
+  fi
+
+  if [ -f "$DFB_SO_OUT" ]; then
+    cp "$DFB_SO_OUT" "$out/libdirectfb_fbdev-rot16.so"
+    chmod 755 "$out/libdirectfb_fbdev-rot16.so"
+  fi
+
+  cat > "$out/primebox-target.env" <<EOF
+# Target preset generated by build-primebox.sh
+PRIMEBOX_DEVICE=$dev_code
+USBWATCH_MODE=$watch_mode
+DFB_CONVERT_32=1
+EOF
+
+  log "Packaged deploy/$tgt ($dev_code)"
+}
+
+if [ "$TARGET" = "all" ]; then
+  package_target prime4
+  package_target primego
+else
+  package_target "$TARGET"
+fi
+
+# Preserve non-root / isolated agent writability if invoked via sudo/root
+if [ "$(id -u)" -eq 0 ]; then
+  for d in "$CACHE_DIR" "$REPO_ROOT/deploy" "$REPO_ROOT/tools/rx3dec/target"; do
+    [ -e "$d" ] || continue
+    if [ -n "${SUDO_UID:-}" ] && [ -n "${SUDO_GID:-}" ]; then
+      chown -R "$SUDO_UID:$SUDO_GID" "$d" 2>/dev/null || true
+    fi
+    chmod -R a+rwX "$d" 2>/dev/null || true
+  done
+fi
+
+log "Build complete."

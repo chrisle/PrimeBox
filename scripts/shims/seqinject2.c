@@ -118,22 +118,35 @@ static void cc(int ch, int param, int val)
 int main(int argc, char **argv)
 {
      int i = 1;
-     while (i < argc && strcmp(argv[i], "--dest") == 0 && i + 1 < argc) {
-          char *p;
-          dest_client = strtol(argv[i + 1], &p, 10);
-          if (*p == ':') dest_port = strtol(p + 1, NULL, 10);
-          i += 2;
+     int prime4 = 0;
+     const char *dev = getenv("PRIMEBOX_DEVICE");
+     if (dev && (strcmp(dev, "JC11") == 0 || strcmp(dev, "prime4") == 0))
+          prime4 = 1;
+     while (i < argc) {
+          if (strcmp(argv[i], "--dest") == 0 && i + 1 < argc) {
+               char *p;
+               dest_client = strtol(argv[i + 1], &p, 10);
+               if (*p == ':') dest_port = strtol(p + 1, NULL, 10);
+               i += 2;
+          } else if (strcmp(argv[i], "--prime4") == 0) {
+               prime4 = 1;
+               i += 1;
+          } else {
+               break;
+          }
      }
      if (i >= argc) {
           fprintf(stderr,
-                  "usage: %s [--dest C:P] note <ch> <n> <on|off>\n"
-                  "                    | cc <ch> <cc> <val>\n"
-                  "                    | jog <deck0|1> <pos14>\n"
-                  "                    | pitch <deck0|1> <pos14>\n"
-                  "                    | knob <val>\n",
+                  "usage: %s [--dest C:P] [--prime4] note <ch> <n> <on|off>\n"
+                  "                               | cc <ch> <cc> <val>\n"
+                  "                               | jog <deck0|1> <pos14>\n"
+                  "                               | pitch <deck0|1> <pos14>\n"
+                  "                               | knob <val>\n",
                   argv[0]);
           return 1;
      }
+     int d0 = prime4 ? 4 : 2;
+     int d1 = prime4 ? 5 : 3;
      seq_init();
      if (strcmp(argv[i], "note") == 0 && i + 3 < argc) {
           int ch = atoi(argv[i + 1]);
@@ -143,14 +156,14 @@ int main(int argc, char **argv)
      } else if (strcmp(argv[i], "cc") == 0 && i + 3 < argc) {
           cc(atoi(argv[i + 1]), atoi(argv[i + 2]), atoi(argv[i + 3]));
      } else if (strcmp(argv[i], "jog") == 0 && i + 2 < argc) {
-          int d = atoi(argv[i + 1]) == 0 ? 2 : 3;   /* deck rch 2/3 */
+          int d = atoi(argv[i + 1]) == 0 ? d0 : d1;
           int pos = atoi(argv[i + 2]);
           if (pos < 0) pos = 0;
           if (pos > 0x3FFF) pos = 0x3FFF;
           cc(d, 0x37, (pos >> 7) & 0x7F);
           cc(d, 0x4D, pos & 0x7F);
      } else if (strcmp(argv[i], "pitch") == 0 && i + 2 < argc) {
-          int d = atoi(argv[i + 1]) == 0 ? 2 : 3;
+          int d = atoi(argv[i + 1]) == 0 ? d0 : d1;
           int pos = atoi(argv[i + 2]);
           if (pos < 0) pos = 0;
           if (pos > 0x3FFF) pos = 0x3FFF;
