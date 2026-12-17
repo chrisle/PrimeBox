@@ -37,7 +37,7 @@ GPL_LTIB_URL="https://files.microcms-assets.io/assets/3b9e29ce734e49babfedb3f8d1
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 KEY_OUT="$REPO_ROOT/keys/aes256.key"
-export PATH="$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
+export PATH="$REPO_ROOT/.cache/bin:$HOME/.cargo/bin:/usr/local/cargo/bin:$PATH"
 
 DEST="."
 DEST_SET=0
@@ -76,6 +76,48 @@ done
 
 mkdir -p "$DEST"
 DEST="$(CDPATH= cd -- "$DEST" && pwd)"
+
+ensure_system_deps() {
+    if [ "$SKIP_BUILD" -eq 0 ]; then
+        if ! "$REPO_ROOT/scripts/build-primebox.sh" --check >/dev/null 2>&1 || [ ! -x "$REPO_ROOT/.cache/bin/fluxcomp" ]; then
+            if [ "$(id -u)" -eq 0 ]; then
+                echo "[+] checking/installing missing build dependencies & DirectFB/fluxcomp cache..."
+                "$REPO_ROOT/scripts/build-enginex-prime4.sh" --install-deps
+            elif command -v sudo >/dev/null 2>&1; then
+                echo "[+] requesting sudo to install missing build dependencies..."
+                sudo "$REPO_ROOT/scripts/build-enginex-prime4.sh" --install-deps
+            else
+                echo "!! missing dependencies; run as root or install packages via scripts/build-enginex-prime4.sh --install-deps" >&2
+                exit 1
+            fi
+        fi
+    else
+        # Download-only mode still needs curl/wget, unzip, bzip2, tar, python3
+        MISSING_DL=""
+        for cmd in unzip bzip2 tar python3 openssl; do
+            command -v "$cmd" >/dev/null 2>&1 || MISSING_DL="$MISSING_DL $cmd"
+        done
+        if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+            MISSING_DL="$MISSING_DL curl"
+        fi
+        if [ -n "$MISSING_DL" ]; then
+            if [ "$(id -u)" -eq 0 ] && command -v apt-get >/dev/null 2>&1; then
+                echo "[+] installing missing download tools:$MISSING_DL ..."
+                DEBIAN_FRONTEND=noninteractive apt-get update -qq
+                # shellcheck disable=SC2086
+                DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING_DL
+            elif command -v sudo >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+                # shellcheck disable=SC2086
+                sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING_DL
+            else
+                echo "!! missing required tools:$MISSING_DL" >&2
+                exit 1
+            fi
+        fi
+    fi
+}
+
+ensure_system_deps
 
 download_file() {
     url="$1"

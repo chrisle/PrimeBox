@@ -121,12 +121,16 @@ check_dependencies() {
   check_cmd_or_pkg arm-linux-gnueabi-objdump binutils-arm-linux-gnueabi "ARM binutils"
   check_pkg_only   libc6-dev-armel-cross     "/usr/arm-linux-gnueabi/include/stdio.h"
   check_cmd_or_pkg gcc                       gcc                       "Host C compiler"
+  check_cmd_or_pkg g++                       g++                       "Host C++ compiler (fluxcomp)"
   check_cmd_or_pkg make                      make                      "GNU Make"
   check_cmd_or_pkg cargo                     cargo                     "Rust Cargo"
   check_cmd_or_pkg rustc                     rustc                     "Rust compiler"
   check_cmd_or_pkg python3                   python3                   "Python 3"
   check_cmd_or_pkg patchelf                  patchelf                  "patchelf"
   check_cmd_or_pkg 7z                        p7zip-full                "7-Zip (ISO extraction)"
+  check_cmd_or_pkg unzip                     unzip                     "unzip"
+  check_cmd_or_pkg bzip2                     bzip2                     "bzip2"
+  check_cmd_or_pkg openssl                   openssl                   "openssl"
   check_cmd_or_pkg autoconf                  autoconf                  "autoconf (DirectFB)"
   check_cmd_or_pkg automake                  automake                  "automake (DirectFB)"
   check_cmd_or_pkg libtoolize                libtool                   "libtool (DirectFB)"
@@ -193,6 +197,43 @@ prepare_offline_cache() {
       fi
     fi
   fi
+
+  # 3) Cache & build host fluxcomp (needed by DirectFB git checkout src/core/*.flux)
+  if [ "$SKIP_DIRECTFB" -eq 0 ]; then
+    ensure_fluxcomp || true
+  fi
+}
+
+ensure_fluxcomp() {
+  local bin_dir="$CACHE_DIR/bin"
+  local flux_bin="$bin_dir/fluxcomp"
+  export PATH="$bin_dir:$PATH"
+  if command -v fluxcomp >/dev/null 2>&1; then
+    return 0
+  fi
+  command -v g++ >/dev/null 2>&1 || { warn "g++ missing; cannot build fluxcomp"; return 1; }
+  local flux_src="$CACHE_DIR/flux"
+  if [ ! -f "$flux_src/src/fluxcomp.cpp" ]; then
+    command -v git >/dev/null 2>&1 || return 1
+    log "Cloning DirectFB flux compiler into .cache/flux ..."
+    rm -rf "$flux_src"
+    git clone --depth 1 https://github.com/deniskropp/flux.git "$flux_src" 2>/dev/null || {
+      rm -rf "$flux_src"
+      return 1
+    }
+  fi
+  mkdir -p "$bin_dir" "$CACHE_DIR/flux-inc"
+  cat > "$CACHE_DIR/flux-inc/config.h" <<'FEOF'
+#define PACKAGE "flux"
+#define VERSION "1.4.4"
+#define FLUXCOMP_MAJOR_VERSION 1
+#define FLUXCOMP_MINOR_VERSION 4
+#define FLUXCOMP_MICRO_VERSION 4
+#define FLUXCOMP_VERSION "1.4.4"
+FEOF
+  log "Building host fluxcomp -> $flux_bin ..."
+  g++ -O2 -I"$CACHE_DIR/flux-inc" "$flux_src/src/fluxcomp.cpp" -o "$flux_bin"
+  chmod 0755 "$flux_bin"
 }
 
 check_dependencies
@@ -364,10 +405,16 @@ fi
 # -----------------------------------------------------------------------------
 DFB_SO_OUT="$CACHE_DIR/libdirectfb_fbdev-rot16.so"
 if [ "$SKIP_DIRECTFB" -eq 0 ] && [ -n "$RX3_ROOTFS" ]; then
-  if [ -z "$DIRECTFB_SRC" ] && [ -d "$CACHE_DIR/directfb-1.4.16" ]; then
+  if [ -z "$DIRECTFB_SRC" ] && [ ! -f "$CACHE_DIR/directfb-1.4.16/autogen.sh" ] && command -v git >/dev/null 2>&1; then
+    log "Cloning DirectFB branch directfb-1.4 into .cache/directfb-1.4.16 ..."
+    rm -rf "$CACHE_DIR/directfb-1.4.16"
+    git clone --depth 1 --branch directfb-1.4 https://github.com/deniskropp/DirectFB.git "$CACHE_DIR/directfb-1.4.16" || true
+  fi
+  if [ -z "$DIRECTFB_SRC" ] && [ -f "$CACHE_DIR/directfb-1.4.16/autogen.sh" ]; then
     DIRECTFB_SRC="$CACHE_DIR/directfb-1.4.16"
   fi
   if [ -n "$DIRECTFB_SRC" ] && [ -d "$DIRECTFB_SRC" ]; then
+    ensure_fluxcomp
     log "Building patched DirectFB 1.4.16 fbdev module from $DIRECTFB_SRC..."
     DFB_WORK="$CACHE_DIR/directfb-build"
     rm -rf "$DFB_WORK"
@@ -404,8 +451,9 @@ unsigned long __fdelt_chk(unsigned long d)
 CEOF
       fi
 
+      export PATH="$CACHE_DIR/bin:$PATH"
       export CC=arm-linux-gnueabi-gcc
-      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector --sysroot=$RX3_ROOTFS"
+      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector -U_TIME_BITS -U_FILE_OFFSET_BITS --sysroot=$RX3_ROOTFS"
       export LDFLAGS="--sysroot=$RX3_ROOTFS -Wl,-rpath-link,$RX3_ROOTFS/lib:$RX3_ROOTFS/usr/lib"
       ./autogen.sh \
         --host=arm-linux-gnueabi \
@@ -413,9 +461,12 @@ CEOF
         --disable-x11 --disable-sdl --disable-vnc --disable-avifile \
         --disable-video4linux --disable-video4linux2 \
         --disable-freetype --disable-png --disable-jpeg --disable-gif \
+        --disable-armasm \
         --with-gfxdrivers=none --with-inputdrivers=none \
         --disable-osx --disable-devmem >/dev/null
-      make -j"$(nproc)" -C lib >/dev/null
+      make -j"$(nproc)" -C include >/dev/null
+      make -j"$(nproc)" -C lib/direct >/dev/null
+      make -j"$(nproc)" -C lib/fusion >/dev/null
       make -j"$(nproc)" -C src >/dev/null
       make -j"$(nproc)" -C systems/fbdev libdirectfb_fbdev.la
       for s in libdirect-1.4.so.6 libfusion-1.4.so.6 libdirectfb-1.4.so.6; do
@@ -423,7 +474,14 @@ CEOF
       done
       cp systems/fbdev/.libs/libdirectfb_fbdev.so "$DFB_SO_OUT"
     )
-    log "Built DirectFB module: $DFB_SO_OUT"
+    BAD_DFB_GLIBC=$(arm-linux-gnueabi-objdump -T "$DFB_SO_OUT" 2>/dev/null \
+      | grep -oE 'GLIBC_[0-9]+\.[0-9]+' \
+      | awk -F_ '$2+0 > 2.7 {print}' || true)
+    if [ -n "$BAD_DFB_GLIBC" ]; then
+      err "$DFB_SO_OUT references unsupported GLIBC > 2.7 symbols: $BAD_DFB_GLIBC"
+      exit 1
+    fi
+    log "Built DirectFB module: $DFB_SO_OUT (GLIBC <= 2.7 verified)"
   else
     warn "DirectFB source not cached; skipping libdirectfb_fbdev.so build (run --install-deps or pass --directfb-src=PATH)."
   fi
