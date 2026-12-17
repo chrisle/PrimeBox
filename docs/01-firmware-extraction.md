@@ -21,9 +21,12 @@ Unzip to get `XDJ-RX3_v120/XDJ-RX3.UPD` (**69,171,216 bytes**, v1.20).
 
 ## 2. The key
 
-PrimeBox does **not** ship the key. Obtain it from AlphaTheta's own GPL
-source distribution and place it at `keys/aes256.key` (gitignored). See
-[`keys/README.md`](../keys/README.md) for how to find it.
+PrimeBox does **not** ship the key. [`tools/get-firmware.sh`](../tools/get-firmware.sh)
+(e.g. `./tools/get-firmware.sh extracted/`) automatically downloads AlphaTheta's
+official XDJ-RX3 GPL source archives (`pioneerdj_xdj_rx3.tar.bz2.00`/`.01`),
+extracts `aes256.key`, verifies it against `XDJ-RX3.UPD`, and places it at
+`keys/aes256.key` (gitignored). See [`keys/README.md`](../keys/README.md) for
+manual extraction details.
 
 The RX3 updater uses:
 

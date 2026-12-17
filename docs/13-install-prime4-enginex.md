@@ -18,55 +18,28 @@ Wszystkie te brakujące pliki budujesz **jedną komendą** na komputerze z Ubunt
 
 ---
 
-## Krok 1 — Przygotowanie firmware XDJ-RX3 v1.20 (jednorazowo)
+## Krok 1 — Przygotowanie firmware XDJ-RX3 v1.20 i klucza (automatycznie na VPS)
 
-1. Pobierz oficjalny plik aktualizacji **XDJ-RX3 v1.20** (`.UPD`) ze strony Pioneer DJ / AlphaTheta.
-2. Zapisz klucz odszyfrowujący w `keys/aes256.key` (szczegóły w `docs/01-firmware-extraction.md`).
+Skrypt `./tools/get-firmware.sh extracted/` wykonuje całą procedurę na zdalnym serwerze Ubuntu automatycznie:
+1. Pobiera oficjalny plik aktualizacji **XDJ-RX3 v1.20** (`XDJ-RX3_v120.zip` → `extracted/XDJRX3.UPD`).
+2. Pobiera oficjalne archiwa GPL (`pioneerdj_xdj_rx3.tar.bz2.00` oraz `.01`), wyciąga i weryfikuje klucz **`keys/aes256.key`** (jeśli już masz `keys/aes256.key`, pomija pobieranie archiwów GPL).
+3. Odszyfrowuje obraz `XDJRX3.iso`, rozpakowuje `rootfs.cramfs` (w czystym Pythonie przez `tools/uncramfs.py`, bez `mount -o loop` ani Dockera!) oraz `gui.tar.gz` i `pdj.tar.gz`.
+4. Kompiluje wszystkie shimy ARM32 (`knobshim2.so`, `audioshim.so`, `fbshim-tsc.so`, `crashcatch.so`), łata `rbp-audio`, buduje `libdirectfb_fbdev-rot16.so` i pakuje oba gotowe archiwa do `deploy/prime4-enginex/`.
 
 ---
 
 ## Krok 2 — Kompilacja kompletnego pakietu na zdalnym Ubuntu VPS (`root`)
 
-Zaloguj się przez SSH na swój **Ubuntu VPS jako `root`**. W katalogu projektu wykonaj po kolei:
+Zaloguj się przez SSH na swój **Ubuntu VPS jako `root`**. W katalogu projektu wykonaj:
 
 ```bash
-# 1. Jednorazowa instalacja brakujących narzędzi ARM32/Rust/DirectFB/7z:
-sudo ./scripts/build-enginex-prime4.sh --install-deps
-
-# 2. Pobranie oficjalnego firmware XDJ-RX3 v1.20 (AlphaTheta):
+# Jedna komenda — pobiera brakujące paczki, firmware, klucz, rozpakowuje rootfs i buduje oba archiwa:
 ./tools/get-firmware.sh extracted/
 ```
 
-Następnie umieść plik klucza `aes256.key` (pozyskany zgodnie z `keys/README.md` z archiwum GPL AlphaTheta) pod ścieżką `keys/aes256.key` na VPS.
+*(Jeśli chcesz najpierw zainstalować same zależności lub przekazać własny `keys/aes256.key`, uruchom wcześniej `sudo ./scripts/build-enginex-prime4.sh --install-deps` lub umieść klucz w `keys/aes256.key`.)*
 
-Odszyfruj firmware i złóż pełny chroot `XDJRX3-rootfs` (wraz z obowiązkowymi folderami `root/gui` i `root/pdj`):
-
-```bash
-# 3. Zbudowanie narzędzia rx3dec i odszyfrowanie XDJ-RX3.UPD -> XDJRX3.iso:
-(cd tools/rx3dec && cargo build --release)
-./tools/rx3dec/target/release/rx3dec extracted/*/XDJ-RX3.UPD keys/aes256.key extracted/XDJRX3.iso
-7z x -y extracted/XDJRX3.iso -oextracted/XDJRX3
-
-# 4. Wyciągnięcie rootfs.cramfs (na standardowym VPS KVM działa mount -o loop;
-#    na VPS kontenerowym bez modułu cramfs użyj wariantu docker+fusecram z docs/01-firmware-extraction.md):
-mkdir -p /mnt/rx3-cramfs extracted/XDJRX3-rootfs
-mount -t cramfs -o loop,ro extracted/XDJRX3/images/rootfs.cramfs /mnt/rx3-cramfs
-cp -a /mnt/rx3-cramfs/. extracted/XDJRX3-rootfs/
-umount /mnt/rx3-cramfs
-
-# 5. Rozpakowanie gui (czcionki/grafika UI) oraz pdj do wnętrza rootfs:
-mkdir -p extracted/XDJRX3-rootfs/root/gui extracted/XDJRX3-rootfs/root/pdj
-tar -xzf extracted/XDJRX3/images/gui.tar.gz -C extracted/XDJRX3-rootfs/root/gui
-tar -xzf extracted/XDJRX3/images/pdj.tar.gz -C extracted/XDJRX3-rootfs/root
-
-# 6. Kompilacja wszystkich shimów ARM32, spatchowanego rbp-audio, DirectFB i paczki Dual OS Switch:
-./scripts/build-enginex-prime4.sh --rx3=extracted/XDJRX3-rootfs
-
-# 7. Spakowanie gotowego rootfs do drugiego archiwum na transfer z VPS:
-tar --numeric-owner -czf deploy/prime4-enginex/rbx3-run.tar.gz -C extracted/XDJRX3-rootfs .
-```
-
-Po wykonaniu kroków na VPS w katalogu `deploy/prime4-enginex/` czekają dokładnie **2 gotowe archiwa do pobrania na swój komputer** (np. przez `scp`, WinSCP lub FileZilla):
+Po zakończeniu skryptu w katalogu `deploy/prime4-enginex/` czekają dokładnie **2 gotowe archiwa do pobrania na swój komputer** (np. przez `scp`, WinSCP lub FileZilla):
 * `deploy/prime4-enginex/prime4-enginex-rkb.tar.gz` (skrypty Dual OS Switch + skompilowane `*.so` + `rbp-audio` + `libdirectfb_fbdev-rot16.so`),
 * `deploy/prime4-enginex/rbx3-run.tar.gz` (gotowy chroot `/data/rbx3-run/` z `gui/` i `pdj/`).
 

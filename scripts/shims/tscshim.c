@@ -24,7 +24,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#define open     __glibc_redirect_open
+#define open64   __glibc_redirect_open64
+#define openat   __glibc_redirect_openat
+#define openat64 __glibc_redirect_openat64
 #include <fcntl.h>
+#undef open
+#undef open64
+#undef openat
+#undef openat64
 #include <errno.h>
 #include <pthread.h>
 #include <sys/ioctl.h>
@@ -229,6 +237,7 @@ int open(const char *pathname, int flags, ...)
           mode = va_arg(ap, mode_t);
           va_end(ap);
      }
+     (void)mode;
      if (strcmp(pathname, TSC_DEVICE) == 0)
           return tsc_open_impl();
      return real_open(pathname, flags);
@@ -243,6 +252,7 @@ int open64(const char *pathname, int flags, ...)
           mode = va_arg(ap, mode_t);
           va_end(ap);
      }
+     (void)mode;
      if (strcmp(pathname, TSC_DEVICE) == 0)
           return tsc_open_impl();
      return real_open(pathname, flags | O_LARGEFILE);

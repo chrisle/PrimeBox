@@ -191,6 +191,24 @@ TAR_OUT="$OUT_DIR/prime4-enginex-rkb.tar.gz"
 tar --owner=0 --group=0 --numeric-owner -czf "$TAR_OUT" -C "$RKB_OUT" .
 chmod 0644 "$TAR_OUT"
 
+# 5. Package /data/rbx3-run rootfs tarball if RX3 rootfs is present
+ROOTFS_TAR="$OUT_DIR/rbx3-run.tar.gz"
+RX3_CANDIDATE=""
+for p in "$@"; do
+  case "$p" in
+    --rx3=*) RX3_CANDIDATE="${p#*=}" ;;
+  esac
+done
+if [ -z "$RX3_CANDIDATE" ] && [ -f "$REPO_ROOT/extracted/XDJRX3-rootfs/lib/libc.so.6" ]; then
+  RX3_CANDIDATE="$REPO_ROOT/extracted/XDJRX3-rootfs"
+fi
+if [ -n "$RX3_CANDIDATE" ] && [ -f "$RX3_CANDIDATE/lib/libc.so.6" ] && [ -f "$RX3_CANDIDATE/root/pdj/rbp" ]; then
+  log "Packaging /data/rbx3-run rootfs tarball -> $ROOTFS_TAR ..."
+  tar --owner=0 --group=0 --numeric-owner -czf "$ROOTFS_TAR.tmp" -C "$RX3_CANDIDATE" .
+  mv -f "$ROOTFS_TAR.tmp" "$ROOTFS_TAR"
+  chmod 0644 "$ROOTFS_TAR"
+fi
+
 # Keep outputs accessible for non-root agents if built under sudo
 if [ "$(id -u)" -eq 0 ]; then
   if [ -n "${SUDO_UID:-}" ] && [ -n "${SUDO_GID:-}" ]; then
@@ -201,4 +219,7 @@ fi
 log "Packaged EngineX Dual OS Switch bundle at: $OUT_DIR"
 log "  - Runtime dir:   $RKB_OUT (copy/extract to /data/enginex/rkb on Prime 4)"
 log "  - Root tarball:  $TAR_OUT"
+if [ -f "$ROOTFS_TAR" ]; then
+  log "  - RX3 rootfs:    $ROOTFS_TAR (copy/extract to /data/rbx3-run on Prime 4)"
+fi
 log "  - Installer:     $OUT_DIR/install-on-deck.sh"

@@ -21,8 +21,8 @@ any build you make from it) remains under the LGPL. You fetch the pristine
 DirectFB tree yourself and apply the diff:
 
 ```bash
-git clone https://github.com/deniskropp/DirectFB.git directfb
-cd directfb && git checkout v1.4.16
+git clone --branch directfb-1.4 https://github.com/deniskropp/DirectFB.git directfb
+cd directfb
 patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff
 ```
 
@@ -61,9 +61,8 @@ cross compiler.
 sudo apt-get install gcc-arm-linux-gnueabi libc6-dev-armel-cross
 
 # 1. source
-git clone https://github.com/deniskropp/DirectFB.git directfb
+git clone --branch directfb-1.4 https://github.com/deniskropp/DirectFB.git directfb
 cd directfb
-git checkout v1.4.16
 
 # 2. apply the patches
 patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff

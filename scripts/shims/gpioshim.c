@@ -38,7 +38,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#define open     __glibc_redirect_open
+#define open64   __glibc_redirect_open64
+#define openat   __glibc_redirect_openat
+#define openat64 __glibc_redirect_openat64
 #include <fcntl.h>
+#undef open
+#undef open64
+#undef openat
+#undef openat64
 #include <stdarg.h>
 #include <dlfcn.h>
 

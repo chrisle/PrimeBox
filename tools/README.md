@@ -7,17 +7,17 @@ Workstation-side tooling. Nothing here runs on the Prime GO.
 | [`rx3dec/`](rx3dec/) | Rust | decrypt XDJ-RX3 `.UPD` → ISO 9660 image |
 | [`patch-rbp/`](patch-rbp/) | Python | apply PrimeBox interoperability patches to `rbp` |
 | [`build-directfb/`](build-directfb/) | C / patch | patched DirectFB 1.4 fbdev module for the Rockchip fb |
-| [`get-firmware.sh`](get-firmware.sh) | shell | download the official XDJ-RX3 v1.20 firmware |
+| [`get-firmware.sh`](get-firmware.sh) | shell | download XDJ-RX3 v1.20 firmware + extract `keys/aes256.key` from AlphaTheta GPL archives |
 
 ## Suggested order
 
 ```bash
-# 1. get the firmware
-./tools/get-firmware.sh                       # -> XDJ-RX3_v120.zip
+# 1. get the firmware + keys/aes256.key
+./tools/get-firmware.sh extracted/            # -> extracted/XDJ-RX3_v120/XDJ-RX3.UPD + keys/aes256.key
 
 # 2. decrypt (needs Rust; see tools/rx3dec/README.md)
 cd tools/rx3dec && cargo build --release
-./target/release/rx3dec ~/XDJ-RX3_v120/XDJ-RX3.UPD ../../keys/aes256.key XDJRX3.iso
+./target/release/rx3dec ../../extracted/XDJ-RX3_v120/XDJ-RX3.UPD ../../keys/aes256.key ../../extracted/XDJRX3.iso
 cd ../..
 
 # 3. extract the ISO (see docs/01-firmware-extraction.md)

@@ -180,15 +180,15 @@ prepare_offline_cache() {
     fi
   fi
 
-  # 2) Cache DirectFB 1.4.16 source tree into .cache/directfb-1.4.16 for offline DirectFB builds
+  # 2) Cache DirectFB 1.4 source tree into .cache/directfb-1.4.16 for offline DirectFB builds
   if [ "$SKIP_DIRECTFB" -eq 0 ] && [ ! -d "$CACHE_DIR/directfb-1.4.16" ]; then
     if command -v git >/dev/null 2>&1; then
-      log "Cloning DirectFB v1.4.16 into .cache/directfb-1.4.16 ..."
-      if git clone --depth 1 --branch v1.4.16 https://github.com/deniskropp/DirectFB.git "$CACHE_DIR/directfb-1.4.16" 2>/dev/null; then
+      log "Cloning DirectFB branch directfb-1.4 into .cache/directfb-1.4.16 ..."
+      if git clone --depth 1 --branch directfb-1.4 https://github.com/deniskropp/DirectFB.git "$CACHE_DIR/directfb-1.4.16" 2>/dev/null; then
         chmod -R a+rX "$CACHE_DIR/directfb-1.4.16" 2>/dev/null || true
-        log "DirectFB v1.4.16 cached cleanly."
+        log "DirectFB 1.4 cached cleanly."
       else
-        warn "Could not clone DirectFB v1.4.16 (offline?); skipping cache."
+        warn "Could not clone DirectFB branch directfb-1.4 (offline?); skipping cache."
         rm -rf "$CACHE_DIR/directfb-1.4.16"
       fi
     fi
@@ -267,12 +267,34 @@ detect_rx3_rootfs() {
 }
 
 if ! RX3_ROOTFS="$(detect_rx3_rootfs)"; then
-  # Try auto-extracting if UPD_PATH and KEY_PATH are supplied
+  # Auto-locate XDJRX3.UPD / XDJ-RX3.UPD if --upd was not specified
+  if [ -z "$UPD_PATH" ]; then
+    UPD_PATH="$(find "$REPO_ROOT/extracted" -maxdepth 3 -type f \( -iname 'XDJRX3.UPD' -o -iname 'XDJ-RX3.UPD' \) 2>/dev/null | head -n 1 || true)"
+  fi
+  # Try auto-extracting complete rootfs (including cramfs + gui + pdj) without loop mount
   if [ -n "$UPD_PATH" ] && [ -f "$UPD_PATH" ] && [ -f "$KEY_PATH" ]; then
     log "Decrypting and extracting XDJ-RX3 firmware from $UPD_PATH..."
-    mkdir -p "$REPO_ROOT/extracted/XDJRX3"
-    "$RX3DEC_BIN" "$UPD_PATH" "$KEY_PATH" "$REPO_ROOT/extracted/XDJRX3.iso"
-    7z x -y "$REPO_ROOT/extracted/XDJRX3.iso" -o"$REPO_ROOT/extracted/XDJRX3" >/dev/null
+    ISO_PATH="$REPO_ROOT/extracted/XDJRX3.iso"
+    ISO_DIR="$REPO_ROOT/extracted/XDJRX3"
+    ROOTFS_OUT="$REPO_ROOT/extracted/XDJRX3-rootfs"
+    mkdir -p "$ISO_DIR" "$ROOTFS_OUT"
+    if [ ! -s "$ISO_PATH" ]; then
+      "$RX3DEC_BIN" "$UPD_PATH" "$KEY_PATH" "$ISO_PATH"
+    fi
+    if [ ! -f "$ISO_DIR/images/rootfs.cramfs" ]; then
+      7z x -y "$ISO_PATH" -o"$ISO_DIR" >/dev/null
+    fi
+    if [ ! -f "$ROOTFS_OUT/lib/libc.so.6" ]; then
+      python3 "$REPO_ROOT/tools/uncramfs.py" "$ISO_DIR/images/rootfs.cramfs" "$ROOTFS_OUT"
+    fi
+    if [ ! -d "$ROOTFS_OUT/root/gui/pset" ]; then
+      mkdir -p "$ROOTFS_OUT/root/gui"
+      tar -xzf "$ISO_DIR/images/gui.tar.gz" -C "$ROOTFS_OUT/root/gui"
+    fi
+    if [ ! -f "$ROOTFS_OUT/root/pdj/rbp" ]; then
+      mkdir -p "$ROOTFS_OUT/root/pdj"
+      tar -xzf "$ISO_DIR/images/pdj.tar.gz" -C "$ROOTFS_OUT/root"
+    fi
     RX3_ROOTFS="$(detect_rx3_rootfs || true)"
   fi
 fi
@@ -358,7 +380,9 @@ if [ "$SKIP_DIRECTFB" -eq 0 ] && [ -n "$RX3_ROOTFS" ]; then
       if [ ! -f systems/fbdev/compat_shim.c ]; then
         cat > systems/fbdev/compat_shim.c <<'CEOF'
 #define _GNU_SOURCE
+#define fstat __glibc_redirect_fstat
 #include <sys/stat.h>
+#undef fstat
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -387,8 +411,12 @@ CEOF
         --host=arm-linux-gnueabi \
         --prefix=/usr \
         --disable-x11 --disable-sdl --disable-vnc --disable-avifile \
-        --with-gfxdrivers=none \
+        --disable-video4linux --disable-video4linux2 \
+        --disable-freetype --disable-png --disable-jpeg --disable-gif \
+        --with-gfxdrivers=none --with-inputdrivers=none \
         --disable-osx --disable-devmem >/dev/null
+      make -j"$(nproc)" -C lib >/dev/null
+      make -j"$(nproc)" -C src >/dev/null
       make -j"$(nproc)" -C systems/fbdev libdirectfb_fbdev.la
       for s in libdirect-1.4.so.6 libfusion-1.4.so.6 libdirectfb-1.4.so.6; do
         patchelf --replace-needed "$s" "${s%.6}.0" systems/fbdev/.libs/libdirectfb_fbdev.so 2>/dev/null || true

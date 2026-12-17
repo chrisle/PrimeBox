@@ -23,7 +23,20 @@ themselves released it while satisfying their GPL obligations. It is the same
 key the device's own updater uses; the extracted rootfs contains
 `/usr/local/pdj/aes256.key`.
 
-To obtain it:
+## Automatic retrieval
+
+Running:
+
+```sh
+./tools/get-firmware.sh extracted/
+```
+
+automatically downloads both `XDJ-RX3_v120.zip` and the official
+`pioneerdj_xdj_rx3.tar.bz2.00` / `.01` GPL archives from AlphaTheta, unpacks
+them in a temporary folder, locates and verifies `aes256.key` against
+`XDJ-RX3.UPD` (ISO 9660 `CD001` at sector 64), and writes `keys/aes256.key`.
+
+To obtain it manually instead:
 
 1. Download the XDJ-RX3 archives from the page above (they are large).
 2. Unpack them and search for the key file:
