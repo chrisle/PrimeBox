@@ -5,7 +5,7 @@ XDJ-RX3 (v1.20) or XDJ-XZ (v1.26) `rbp` binary.
 
 DualBoot Engine Prime4 does NOT ship Pioneer/AlphaTheta binaries. You must extract
 `pdj/rbp` from your own legally obtained XDJ-RX3 / XDJ-XZ firmware (see
-docs/01-firmware-extraction.md) and run this script against it.
+README.md) and run this script against it.
 
 The tables below are the *complete* set of instruction-level changes that
 turn stock `rbp` binaries into the "rbp-audio" builds used by DualBoot Engine Prime4

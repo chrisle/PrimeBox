@@ -42,4 +42,4 @@ Jak wgrać na Denon Prime 4 po zbudowaniu:
        sh deploy/prime4-enginex/install-on-deck.sh root@<IP_PRIME4>
 
 Pełna instrukcja krok po kroku znajduje się w pliku:
-  docs/13-install-prime4-enginex.md
+  index.html#docs  (sekcja "Docs")

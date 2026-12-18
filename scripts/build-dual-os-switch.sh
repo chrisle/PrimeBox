@@ -49,8 +49,6 @@ install -m 0644 "$MOD_SRC/mod.json"            "$STAGE/mod.json"
 install -m 0644 "$MOD_SRC/Panel.qml"           "$STAGE/Panel.qml"
 install -m 0644 "$MOD_SRC/DayModeEnable.qml"   "$STAGE/DayModeEnable.qml"
 install -m 0644 "$MOD_SRC/HardwareCheck.qml"   "$STAGE/HardwareCheck.qml"
-install -m 0644 "$MOD_SRC/README.md"           "$STAGE/README.md"
-install -m 0644 "$MOD_SRC/MAINTAINING.md"      "$STAGE/MAINTAINING.md"
 install -m 0644 "$MOD_SRC/LICENSE"             "$STAGE/LICENSE"
 
 mkdir -p "$STAGE/src/dual-os-switch"
@@ -65,8 +63,8 @@ log "Packing $OUT"
 (
   cd "$STAGE"
   tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --format=gnu \
-      -cf - DayModeEnable.qml HardwareCheck.qml LICENSE MAINTAINING.md Panel.qml \
-      README.md bin mod.json src start.sh
+      -cf - DayModeEnable.qml HardwareCheck.qml LICENSE Panel.qml \
+      bin mod.json src start.sh
 ) | gzip -n -9 > "$OUT.tmp"
 chmod 0644 "$OUT.tmp"
 mv -f "$OUT.tmp" "$OUT"

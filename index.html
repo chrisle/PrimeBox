@@ -1,21 +1,423 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DualBoot Engine Prime4 Workbench</title>
-    <meta
-      name="description"
-      content="XDJ-RX3 rekordbox runtime (ARM32 soft-float) interoperability tooling for Denon Prime 4 (JC11) and Prime GO (JP11)"
-    />
-    <meta property="og:title" content="DualBoot Engine Prime4 Workbench" />
-    <meta
-      property="og:description"
-      content="XDJ-RX3 rekordbox runtime (ARM32 soft-float) interoperability tooling for Denon Prime 4 (JC11) and Prime GO (JP11)"
-    />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DualBoot Engine Prime4 — Workbench &amp; Guide</title>
+<meta name="description" content="XDJ-RX3 (v1.20) i XDJ-XZ (v1.26) ARM32 soft-float runtime for EngineX Prime 4 — Prime 4 (JC11) / Prime GO (JP11). Architektura, firmware, shimy, dotyk, memory map, instalacja." />
+<style>
+  :root{
+    --bg:#0b1118; --panel:#111923; --panel2:#0e1621; --line:#1f2a38;
+    --text:#dbe6f3; --muted:#93a4bb; --accent:#00c3e3; --accent2:#5ce7b0;
+    --warn:#f6ad55; --danger:#fc8181; --code:#0a1017;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:linear-gradient(180deg,#0b1118 0%,#0a0f15 100%);
+    color:var(--text); font:15px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  }
+  a{color:var(--accent); text-decoration:none}
+  a:hover{text-decoration:underline}
+  header.hero{
+    border-bottom:1px solid var(--line);
+    background:
+      radial-gradient(900px 320px at 15% -40%, rgba(0,195,227,.22), transparent 60%),
+      radial-gradient(700px 280px at 85% -30%, rgba(92,231,176,.14), transparent 60%),
+      var(--bg);
+    padding:46px 24px 30px;
+  }
+  .wrap{max-width:1120px;margin:0 auto}
+  .kicker{color:var(--accent);font-weight:700;letter-spacing:.14em;text-transform:uppercase;font-size:12px}
+  h1{font-size:clamp(28px,4.4vw,44px);line-height:1.12;margin:10px 0 8px;color:#fff;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:17px;max-width:820px}
+  .badges{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .badge{
+    border:1px solid #1d3a48;background:#0f1c26;color:#bfeaf5;border-radius:999px;
+    padding:6px 12px;font-size:13px;font-weight:600;
+  }
+  .badge.green{border-color:#1e4a3c;background:#0f201a;color:#a8f0d3}
+  nav.tabs{
+    position:sticky;top:0;z-index:20;background:rgba(11,17,24,.92);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+  }
+  nav.tabs .wrap{display:flex;gap:6px;flex-wrap:wrap;padding:10px 24px}
+  nav.tabs a{
+    color:var(--muted);font-weight:600;font-size:13.5px;padding:8px 12px;border-radius:8px;
+    border:1px solid transparent;
+  }
+  nav.tabs a:hover{color:#fff;background:#142030;text-decoration:none}
+  main{padding:34px 24px 80px}
+  section{margin:0 0 46px;scroll-margin-top:64px}
+  h2{font-size:25px;margin:0 0 6px;color:#fff;letter-spacing:-.01em}
+  .lead{color:var(--muted);margin:0 0 18px}
+  h3{font-size:17px;margin:26px 0 10px;color:#e8f2ff}
+  p{margin:10px 0}
+  ul,ol{margin:10px 0 10px 22px}
+  li{margin:5px 0}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+  p code,li code,td code{background:#0f1a24;border:1px solid #1d2a39;border-radius:5px;padding:1px 5px;color:#c7e9f5}
+  pre{
+    background:var(--code);border:1px solid var(--line);border-radius:12px;
+    padding:14px 16px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:13px;line-height:1.55;color:#cfe3f2;
+  }
+  pre .c{color:#6f8399}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px;display:block;overflow-x:auto}
+  th,td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+  th{color:#9fb3c9;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;background:#0e1722}
+  tbody tr:hover{background:#0e1823}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:16px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h4{margin:0 0 6px;font-size:15px;color:#fff}
+  .card p{margin:6px 0;color:var(--muted);font-size:14px}
+  .note{border-left:3px solid var(--accent);background:#0e1a24;padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0;color:#c8ddf0}
+  .warn{border-left:3px solid var(--warn);background:#1d1810;padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0;color:#f3d9b5}
+  .danger{border-left:3px solid var(--danger);background:#211215;padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0;color:#f6c6c6}
+  .kv{display:grid;grid-template-columns:180px 1fr;gap:6px 16px;margin:12px 0;font-size:14px}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0}
+  .pill{display:inline-block;border:1px solid #21415a;background:#0f1e2a;border-radius:6px;padding:0 7px;font-size:12px;color:#a9d8e8}
+  footer{border-top:1px solid var(--line);padding:26px 24px 40px;color:var(--muted);font-size:13px}
+  @media (max-width:640px){.kv{grid-template-columns:1fr}.kv dt{margin-top:8px}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">Workbench &amp; Guide</div>
+    <h1>DualBoot Engine Prime4</h1>
+    <p class="sub">
+      <strong>XDJ-RX3 (v1.20)</strong> &amp; <strong>XDJ-XZ (v1.26)</strong> ARM32 soft-float runtime
+      for <strong>EngineX Prime 4</strong> — uruchamia rekordbox na sprzęcie Denon DJ z EngineX OS,
+      z wyborem <strong>EngineX OS / XDJ-RX3 / XDJ-XZ</strong> przez wtyczkę Dual Boot Switch 1.1.0.
+    </p>
+    <div class="badges">
+      <span class="badge">Prime 4 (JC11)</span>
+      <span class="badge">Prime GO (JP11)</span>
+      <span class="badge">RK3288 · ARM32 soft-float</span>
+      <span class="badge green">dual-os-switch 1.1.0</span>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs">
+  <div class="wrap">
+    <a href="#architecture">Architecture</a>
+    <a href="#firmware">Firmware &amp; Patcher</a>
+    <a href="#midi">MIDI &amp; Shims</a>
+    <a href="#touch">Touch &amp; Memory Map</a>
+    <a href="#docs">Docs</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- ================= ARCHITECTURE ================= -->
+  <section id="architecture">
+    <h2>Architecture</h2>
+    <p class="lead">Jak firmware Pioneer XDJ-RX3/XDJ-XZ trafia na konsolę Denon z EngineX OS i jak wybierany jest model.</p>
+
+    <pre><span class="c">                    XDJ-RX3 v1.20 / XDJ-XZ v1.26 (.UPD)</span>
+                              │
+       ┌──────────────────────┴───────────────────────┐
+       │ 1. decrypt (AES-256-CBC / cryptoloop)         │  tools/rx3dec
+       │ 2. extract pdj/rbp  (ARM32, soft-float)       │
+       │ 3. apply interoperability patches             │  tools/patch-rbp
+       └──────────────────────┬───────────────────────┘
+                              │  rbp-audio-rx3 / rbp-audio-xz
+                              ▼
+Denon Prime 4 / GO ── soft-float glibc-2.13 chroot ──  rbp
+        │              (/data/rbx3-run or /data/xz-run)
+        │
+        ├── display   : rebuilt DirectFB fbdev module (RGB565→RGB32 + rotation)
+        ├── touch     : fbshim-tsc.so   (evdev ILI2117 → RX3 tsc2007 protocol)
+        ├── controls  : knobshim2.so    (Prime 4/GO MIDI + SysEx → rbp keys)
+        ├── audio     : audioshim.so    (JUCE/ALSA → JC11 / XMOS multi-channel)
+        ├── usb/sd    : usb-watch.sh + native DeviceSQL import
+        └── daemons   : edb_streamd, enginex-rkb.service</pre>
+
+    <h3>Wybór modelu (Dual Boot Switch 1.1.0)</h3>
+    <pre>Control Center / Mod Hub / boot prompt
+        │  EngineX OS  |  XDJ-RX3  |  XDJ-XZ
+        ▼
+dual-os-helper (127.0.0.1:17847)  ── zapis ──►  /run/enginex/rkb-model   ("rx3" | "xz", tmpfs)
+        │
+        ▼
+enginex-rkb-switch start ──► enginex-rkb.service ──► /data/enginex/rkb/launch.sh
+                                                        │  DUALBOOT_MODEL=auto + rkb-model
+                                                        ├── rx3 → /data/rbx3-run + rbp-audio-rx3
+                                                        └── xz  → /data/xz-run   + rbp-audio-xz</pre>
+
+    <div class="grid">
+      <div class="card"><h4>Bezpieczeństwo</h4><p>Wtyczka uruchamia wyłącznie <code>launch.sh</code> będący zwykłym plikiem, właściciel <code>0:0</code>, bez symlinków i bitów zapisu dla grupy/innych. Awaria lub wyjście zawsze przywraca EngineX OS.</p></div>
+      <div class="card"><h4>Bez bootloadera</h4><p>Żadnych zmian w <code>/boot</code>, kernelu, device tree, <code>sshd</code> czy <code>connman</code>. Restart zasilania zawsze wraca do EngineX OS.</p></div>
+      <div class="card"><h4>Dwa modele, jeden runtime</h4><p><code>launch.sh</code> wybiera chroot i patched <code>rbp</code> na podstawie <code>/run/enginex/rkb-model</code>; jawne <code>DUALBOOT_MODEL</code> ma priorytet.</p></div>
+    </div>
+
+    <h3>Cele i źródła</h3>
+    <table>
+      <thead><tr><th>Element</th><th>Wartość</th><th>Rola</th></tr></thead>
+      <tbody>
+        <tr><td>Konsola</td><td>Denon Prime 4 1st Gen (<code>JC11</code>) / Prime GO (<code>JP11</code>)</td><td>sprzęt docelowy, EngineX OS</td></tr>
+        <tr><td>Źródło runtime</td><td>XDJ-RX3 v1.20 / XDJ-XZ v1.26</td><td>ARM32 soft-float <code>rbp</code></td></tr>
+        <tr><td>Chroot RX3</td><td><code>/data/rbx3-run</code></td><td>glibc 2.13, <code>ld-linux.so.3</code>, GUI</td></tr>
+        <tr><td>Chroot XZ</td><td><code>/data/xz-run</code></td><td>model XDJ-XZ (opcjonalny)</td></tr>
+        <tr><td>Runtime entry</td><td><code>/data/enginex/rkb/launch.sh</code></td><td>kontrakt Dual Boot Switch</td></tr>
+        <tr><td>Wybór modelu</td><td><code>/run/enginex/rkb-model</code></td><td>tmpfs, kasowany przy starcie/stopie</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ================= FIRMWARE ================= -->
+  <section id="firmware">
+    <h2>Firmware &amp; Patcher</h2>
+    <p class="lead">Od <code>.UPD</code> do patched <code>rbp-audio</code> — w pełni automatycznie.</p>
+
+    <h3>1. Pobranie i odszyfrowanie</h3>
+    <pre><span class="c"># wszystko: firmware XDJ-RX3 v1.20 + XDJ-XZ v1.26, klucz AES, rootfs, patched rbp, shimy</span>
+./tools/get-firmware.sh extracted/</pre>
+    <p>
+      <code>rx3dec</code> (Rust) odszyfrowuje obraz AES-256-CBC/cryptoloop, następnie rozpakowywany jest
+      <code>rootfs.cramfs</code> (czysty Python, bez <code>mount -o loop</code>) oraz <code>gui.tar.gz</code> i <code>pdj.tar.gz</code>.
+      Klucz <code>keys/aes256.key</code> pochodzi z oficjalnej dystrybucji GPL AlphaTheta i nigdy nie jest commitowany.
+    </p>
+
+    <h3>2. Patchowanie <code>rbp</code></h3>
+    <p>
+      <code>tools/patch-rbp/rbp_patch.py</code> stosuje komplet patchy interoperacyjnych. Wynik jest weryfikowany
+      bit-po-bicie: <code>md5 3706c68f7242779d46afa09f35a39acf</code>.
+    </p>
+    <table>
+      <thead><tr><th>Obszar</th><th>Adresy VA</th><th>Co robi patch</th></tr></thead>
+      <tbody>
+        <tr><td>USB / mount / panel</td><td><code>0x020af0</code> … <code>0x159ce8</code></td><td>startup short-circuits, ścieżka <code>/media/usb1/sda1</code></td></tr>
+        <tr><td>Browse / USB routing</td><td><code>0x09b678</code>, <code>0x09b67c</code></td><td>code cave → <code>setBrowseMode(12)</code></td></tr>
+        <tr><td>Key dispatch</td><td><code>0x2cf7a0</code> … <code>0x37c710</code></td><td><code>IKeyManager</code> przeżywa wyjątki <code>FixedAddressArray</code></td></tr>
+        <tr><td>Power manager</td><td><code>0x121d9c</code> … <code>0x3871d0</code></td><td>guardy NULL-<code>this</code> (brak PM Pioneer)</td></tr>
+        <tr><td>Waveform</td><td><code>0x24fc88</code>, <code>0x24fc8c</code></td><td>zawsze twórz/rysuj scrolling waveform</td></tr>
+        <tr><td>Touch</td><td><code>0x2dc228</code> … <code>0x363794</code></td><td>caution gate, drag-scroll deadlock</td></tr>
+        <tr><td>Audio</td><td><code>0x3c665c</code></td><td>wymuś listę urządzeń RX3 na Rockchip</td></tr>
+        <tr><td>udev</td><td><code>0x4dede4–4e0e78</code></td><td><code>/proc/udev_*</code> → <code>/tmp/udev_*</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>3. DirectFB (display)</h3>
+    <pre><span class="c"># 1. źródło DirectFB 1.4.16</span>
+git clone --depth 1 --branch DFB_1_4_16 https://github.com/DirectFB/directfb.git .cache/directfb-1.4.16
+<span class="c"># 2. patch fbdev + RGB565→RGB32 + rotation</span>
+patch -p1 &lt; tools/build-directfb/directfb-full.diff
+<span class="c"># 3. build modułu fbdev przeciw sysroot RX3 (.so.6 → .so.0)</span>
+<span class="c"># wynik: deploy/…/libdirectfb_fbdev-rot16.so</span></pre>
+    <div class="note">Diff DirectFB pozostaje na licencji LGPL-2.1; repozytorium nie zawiera źródeł upstream ani firmware'u Pioneer/Denon.</div>
+  </section>
+
+  <!-- ================= MIDI & SHIMS ================= -->
+  <section id="midi">
+    <h2>MIDI &amp; Shims</h2>
+    <p class="lead">Warstwa <code>LD_PRELOAD</code>, która tłumaczy sprzęt Denon na to, czego oczekuje <code>rbp</code>.</p>
+
+    <table>
+      <thead><tr><th>Shim</th><th>Zadanie</th></tr></thead>
+      <tbody>
+        <tr><td><code>knobshim2.so</code></td><td>MIDI/SysEx Prime 4 i GO → keycody RX3; OLED FX, jog, tempo, mixer</td></tr>
+        <tr><td><code>audioshim.so</code></td><td>JUCE/ALSA → wielokanałowe ALSA (JC11 / XMOS), miks decków</td></tr>
+        <tr><td><code>fbshim-tsc.so</code></td><td>fbdev RGB565/RGB32 + rotation; evdev ILI2117 → protokół tsc2007</td></tr>
+        <tr><td><code>gpioshim.so</code></td><td>zastępcze GPIO/panel Pioneer</td></tr>
+        <tr><td><code>crashcatch.so</code></td><td>diagnostyka sygnałów i crashy</td></tr>
+        <tr><td><code>libdirectfb_fbdev-rot16.so</code></td><td>patched DirectFB fbdev (RGB16→32, rotacja)</td></tr>
+        <tr><td><code>seqinject2</code>, <code>udplog</code></td><td>wstrzykiwanie sekwencji MIDI, log UDP</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Mapowanie MIDI (przykład)</h3>
+    <table>
+      <thead><tr><th>Kanał</th><th>Prime</th><th>MIDI</th><th>Keycode RX3</th></tr></thead>
+      <tbody>
+        <tr><td>Global (15)</td><td>VIEW</td><td>Note 7</td><td><code>0x0202</code> K_BROWSE</td></tr>
+        <tr><td>Global (15)</td><td>BACK</td><td>Note 3</td><td><code>0x420d</code> K_BACK</td></tr>
+        <tr><td>Global (15)</td><td>CROSSFADER</td><td>CC 14</td><td><code>0x6017</code> K_XFADER</td></tr>
+        <tr><td>Deck 1 (2)</td><td>PLAY/PAUSE</td><td>Note 10</td><td><code>0x4101</code> PLAY</td></tr>
+        <tr><td>Deck 1 (2)</td><td>JOG Rotate</td><td>CC 0x37 / 0x4D</td><td><code>0x4305</code> JOGROT</td></tr>
+        <tr><td>Deck 1 (2)</td><td>PITCH</td><td>CC 0x1F / 0x4B</td><td><code>0x4109</code> TEMPO SLIDER</td></tr>
+        <tr><td>Mixer 1 (0)</td><td>CH1 TRIM</td><td>CC 3</td><td><code>0x5019</code> TRIM</td></tr>
+        <tr><td>Mixer 1 (0)</td><td>CH1 FADER</td><td>CC 14</td><td><code>0x501e</code> FADER</td></tr>
+      </tbody>
+    </table>
+    <p>Pełny zestaw mapowań (global, deck 1/2, mixer 1/2, FX oraz wariant Prime 4) znajduje się w źródłach: <code>scripts/shims/knobshim2.c</code> (tabele <code>k_*</code>).</p>
+
+    <h3>Zmienne środowiskowe</h3>
+    <table>
+      <thead><tr><th>Zmienna</th><th>Wartości</th><th>Znaczenie</th></tr></thead>
+      <tbody>
+        <tr><td><code>DUALBOOT_MODEL</code></td><td><code>xz</code> · <code>rx3</code> · <code>auto</code></td><td>wybór modelu; <code>auto</code> czyta <code>/run/enginex/rkb-model</code>, potem wykrywa chroot</td></tr>
+        <tr><td><code>DUALBOOT_DEVICE</code></td><td><code>JC11</code> · <code>JP11</code></td><td>wymuszenie mapowania konsoli (auto z devicetree)</td></tr>
+        <tr><td><code>DUALBOOT_AUTOIP</code></td><td><code>auto</code> · <code>1</code> · <code>0</code></td><td>Pioneer AutoIP, gdy eth0 nie ma IPv4</td></tr>
+        <tr><td><code>DUALBOOT_MODEL_RESOLVE_ONLY</code></td><td><code>1</code></td><td>diagnostyka: wypisz model i zakończ przed startem</td></tr>
+        <tr><td><code>DFB_ROTATE</code></td><td><code>left</code> · <code>right</code> · <code>180</code> · <code>none</code></td><td>rotacja DirectFB</td></tr>
+        <tr><td><code>DFB_CONVERT_32</code></td><td><code>1</code></td><td>konwersja RGB565 → RGB32</td></tr>
+        <tr><td><code>DFB_SCALE_MODE</code></td><td><code>fit</code></td><td>skalowanie powierzchni</td></tr>
+        <tr><td><code>AUDIOSHIM_MIX_DECKS</code></td><td><code>auto</code></td><td>miks decków A/B na jednym urządzeniu</td></tr>
+        <tr><td><code>USBWATCH_MODE</code></td><td><code>all</code></td><td>hotplug USB/SD/SATA</td></tr>
+        <tr><td><code>JOG_PPR</code>, <code>JOG_VERBOSE</code>, <code>TEMPO_VERBOSE</code></td><td>liczby</td><td>tuning jog/tempo i logowanie</td></tr>
+      </tbody>
+    </table>
+    <div class="note">Shimy mixerowe komunikują się przez <code>/tmp/.dualboot_mixer</code> (magic <code>"DBM1"</code>, <code>0x44424D31</code>).</div>
+  </section>
+
+  <!-- ================= TOUCH & MEMORY ================= -->
+  <section id="touch">
+    <h2>Touch &amp; Memory Map</h2>
+    <p class="lead">Panel dotykowy ILI2117 vs tsc2007, geometria ekranu i adresy patchy.</p>
+
+    <h3>1. Dotyk</h3>
+    <table>
+      <thead><tr><th></th><th>XDJ-RX3</th><th>Prime GO / Prime 4</th></tr></thead>
+      <tbody>
+        <tr><td>Panel</td><td>rezystywny tsc2007</td><td>pojemnościowy ILI2117 (i2c-4 @ 0x26)</td></tr>
+        <tr><td>Węzeł</td><td><code>/dev/tsc2007_2-0048</code></td><td><code>/dev/input/event0</code></td></tr>
+        <tr><td>Zakres</td><td><code>max_x=3</code>, <code>max_y=3900</code></td><td>surowe osie <code>[0,2048)</code></td></tr>
+        <tr><td>Zdarzenia</td><td>6-bajtowe <code>ts_data</code></td><td>Type-B multitouch + legacy ABS/BTN_TOUCH</td></tr>
+      </tbody>
+    </table>
+    <p>Protokół <code>ts_data</code>: bajt 0 = flaga (1 down / 0 lift), bajty 2–3 = <code>x</code> (u16 LE), 4–5 = <code>y</code>.</p>
+    <pre><span class="c">/* fbshim-tsc.so: transformacja ILI2117 → tsc2007 */</span>
+int px = (rx * 800)  / 2048;   <span class="c">/* raw → fizyczny portrait */</span>
+int py = (ry * 1280) / 2048;
+*lx = py;                      <span class="c">/* zapis jako rawX */</span>
+*ly = px;                      <span class="c">/* zapis jako rawY */</span>
+
+<span class="c">/* debounce: hysteresis pochłania pierwszą ramkę down */</span>
+if (cur_flag &amp;&amp; !last_flag) {
+    push_touch(1, lx, ly);   <span class="c">/* zjedzona przez hysteresis */</span>
+    push_touch(1, lx, ly);   <span class="c">/* prawdziwa ramka down */</span>
+} else {
+    push_touch(cur_flag, lx, ly);
+}</pre>
+
+    <h3>2. Geometria ekranu</h3>
+    <table>
+      <thead><tr><th>Wartość</th><th>Gdzie</th></tr></thead>
+      <tbody>
+        <tr><td>logiczny UI</td><td>1280 × 800</td></tr>
+        <tr><td>fizyczny fb</td><td>800 × 1280 × 32, <code>yres_virtual</code> 3840, pitch 3200</td></tr>
+        <tr><td>RGB565 pitch</td><td>2560 (1280 × 2)</td></tr>
+        <tr><td>DirectFB RGB16 / RGB32</td><td><code>0x00200801</code> / <code>0x00400c03</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>3. Adresy runtime (stock XDJ-RX3 v1.20, non-PIE, bias <code>0x8000</code>)</h3>
+    <table>
+      <thead><tr><th>Adres</th><th>Typ</th><th>Znaczenie</th><th>Poprawna wartość</th></tr></thead>
+      <tbody>
+        <tr><td><code>0x03256888</code></td><td>u32</td><td>drive 0 Kind 2 (USB 1) detect</td><td><code>2</code></td></tr>
+        <tr><td><code>0x0325688c</code></td><td>168 B</td><td><code>DevicePropertyInfo</code> (USB 1)</td><td>wypełnione</td></tr>
+        <tr><td><code>0x03256944</code></td><td>u32</td><td>drive 0 Kind 3 (USB 2)</td><td><code>0</code></td></tr>
+        <tr><td><code>0x0326f8b4</code></td><td>u32</td><td><code>uiConnectedMedia</code></td><td><code>0x2</code></td></tr>
+        <tr><td><code>0x0326f8b8</code></td><td>u32</td><td><code>browseMode</code></td><td><code>5</code> / <code>12</code> / <code>1</code></td></tr>
+        <tr><td><code>0x0326f8bc</code></td><td>u32</td><td><code>browseDevice</code></td><td><code>3</code> (USB 1)</td></tr>
+        <tr><td><code>0x0326e128</code></td><td>u32</td><td>display refresh flag</td><td><code>1</code></td></tr>
+        <tr><td><code>0x0114ca10</code></td><td>u32[4]</td><td><code>sDbDeviceCheckFlg</code></td><td><code>[1,0,0,0]</code></td></tr>
+      </tbody>
+    </table>
+    <p><code>DevicePropertyInfo</code>: +0 UTF-16LE label, +120 liczba utworów, +126 DB ready (=1), +128 playlisty, +132/+136 pojemność, +140/+144 wolne miejsce.</p>
+
+    <h3>4. Odczyt pamięci live</h3>
+    <pre>RBP=$(pgrep -f '/root/pdj/rbp' | head -1)
+python3 - &lt;&lt;'PY'
+import struct, subprocess
+pid = int(subprocess.check_output(['pgrep','-f','/root/pdj/rbp']).split()[0])
+with open(f'/proc/{pid}/mem','rb') as f:
+    f.seek(0x03256888); print(struct.unpack('&lt;I', f.read(4))[0])
+PY</pre>
+  </section>
+
+  <!-- ================= DOCS ================= -->
+  <section id="docs">
+    <h2>Docs — build, instalacja, obsługa</h2>
+    <p class="lead">Wszystkie polecenia potrzebne do zbudowania runtime i wgrania go na konsolę.</p>
+
+    <h3>Build (Ubuntu)</h3>
+    <pre><span class="c"># 1. jednorazowo: tylko brakujące zależności + cache Rust/DirectFB</span>
+sudo ./scripts/build-dualboot-prime4.sh --install-deps
+
+<span class="c"># 2. build (Prime 4 lub Prime GO)</span>
+./scripts/build-dualboot-prime4.sh --target=prime4
+./scripts/build-dualboot-prime4.sh --target=primego
+
+<span class="c"># 3. pakiet dla EngineX (Dual Boot Switch) — rkb + opcjonalne rootfsy</span>
+./scripts/build-enginex-prime4.sh
+
+<span class="c"># 4. sama wtyczka 1.1.0 (statyczne helpery armv7 + arm64)</span>
+./scripts/build-dual-os-switch.sh</pre>
+
+    <h3>Wgranie na konsolę</h3>
+    <pre><span class="c"># skrypty + assety runtime</span>
+sh deploy/prime4-enginex/install-on-deck.sh root@&lt;IP_KONSOLI&gt;
+
+<span class="c"># rootfs modeli (na konsoli)</span>
+mkdir -p /data/rbx3-run /data/xz-run
+tar -xzpf /data/rbx3-run.tar.gz -C /data/rbx3-run
+tar -xzpf /data/xz-run.tar.gz  -C /data/xz-run
+chown -R 0:0 /data/enginex/rkb /data/rbx3-run /data/xz-run
+enginex-rkb-switch validate</pre>
+
+    <table>
+      <thead><tr><th>Folder na konsoli</th><th>Źródło</th><th>Wymagania</th></tr></thead>
+      <tbody>
+        <tr><td><code>/data/enginex/rkb/</code></td><td><code>prime4-enginex-rkb.tar.gz</code></td><td><code>0:0</code>, bez symlinków, <code>launch.sh</code>/<code>stop.sh</code> 0755, <code>meta.json</code>/<code>profile</code> 0644</td></tr>
+        <tr><td><code>/data/rbx3-run/</code></td><td><code>rbx3-run.tar.gz</code></td><td>model XDJ-RX3</td></tr>
+        <tr><td><code>/data/xz-run/</code></td><td><code>xz-run.tar.gz</code></td><td>model XDJ-XZ (opcjonalny)</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Dual Boot Switch 1.1.0</h3>
+    <ol>
+      <li><strong>Control Center → Dual Boot</strong>: menu <em>EngineX / XDJ-RX3 / XDJ-XZ</em>, potwierdzenie, start.</li>
+      <li><strong>Mod Hub panel</strong>: status, wybór runtime, tryb bootowania (<em>EngineX</em>, <em>Ask at boot 10s</em>, <em>Boot alternate</em>) i model bootowania.</li>
+      <li><strong>Web Console</strong> <code>:8080</code> → System: ten sam wybór oraz <strong>Return to Engine OS</strong> przez sieć.</li>
+      <li><strong>Boot prompt</strong>: przy <em>Ask at boot</em> — EngineX OS lub wybrany model; brak reakcji = bezpieczny powrót do EngineX.</li>
+    </ol>
+    <pre><span class="c"># kontrakt meta.json (advertises models to the helper)</span>
+{"target":"dualboot","name":"DualBoot Engine Prime4",
+ "models":[{"id":"rx3","name":"XDJ-RX3"},{"id":"xz","name":"XDJ-XZ"}]}</pre>
+
+    <h3>Powrót i diagnostyka</h3>
+    <ul>
+      <li>Powrót: <strong>Web Console → Return to Engine OS</strong> (działa też, gdy runtime zajmuje ekran) lub restart zasilania.</li>
+      <li>Logi: <code>/data/rbp-p.log</code>, <code>/data/edb_d.log</code>, <code>/tmp/knobshim.log</code>, <code>/tmp/audioshim.log</code>, <code>/data/usbwatch.log</code>.</li>
+      <li>Sprawdź model: <code>DUALBOOT_MODEL_RESOLVE_ONLY=1 sh /data/enginex/rkb/launch.sh</code>.</li>
+      <li>Walidacja: <code>enginex-rkb-switch validate</code>; kontrakt plików: zwykłe pliki <code>0:0</code>, bez symlinków.</li>
+    </ul>
+
+    <h3>Struktura repozytorium</h3>
+    <pre>DualBoot Engine Prime4/
+├── README.md                 szybki start i wymagania
+├── index.html                ten poradnik (statyczny, bez serwera)
+├── deploy/                   paczki dla Prime 4 (rkb + rootfs)
+├── mods/dual-os-switch/      źródła wtyczki (Go + QML)
+├── keys/                     tu wrzucasz aes256.key (nie commitowany)
+├── scripts/                  buildery i skrypty działające na decku
+│   └── shims/                LD_PRELOAD / translation shims (C)
+├── tests/                    smoke test kontraktu modelu
+└── tools/                    rx3dec, patch-rbp, build-directfb</pre>
+
+    <div class="warn">
+      <strong>Wymagania prawne:</strong> repozytorium nie zawiera firmware'u Pioneer/AlphaTheta, binarek <code>rbp</code>,
+      oprogramowania Denon ani muzyki rekordbox. Klucz AES i firmware dostarczasz sam. Patchowanie i uruchamianie
+      oprogramowania producenta na obcym sprzęcie może naruszać EULA; ryzyko uszkodzenia konsoli ponosisz sam.
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    DualBoot Engine Prime4 — EngineX / XDJ-RX3 / XDJ-XZ · dual-os-switch 1.1.0 ·
+    Pioneer DJ, rekordbox, XDJ-RX3, XDJ-XZ są znakami towarowymi ich właścicieli; Denon DJ, Prime, Engine OS — inMusic Brands, Inc.
+  </div>
+</footer>
+
+</body>
 </html>

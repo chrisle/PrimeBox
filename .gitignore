@@ -15,7 +15,6 @@ keys/*.bin
 
 # Extracted firmware tree (you generate this locally)
 /extracted/*
-!/extracted/README.md
 
 # Pioneer / Denon binaries
 rbp
