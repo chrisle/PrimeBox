@@ -119,7 +119,7 @@ int main(int argc, char **argv)
 {
      int i = 1;
      int prime4 = 0;
-     const char *dev = getenv("PRIMEBOX_DEVICE");
+     const char *dev = getenv("DUALBOOT_DEVICE");
      if (dev && (strcmp(dev, "JC11") == 0 || strcmp(dev, "prime4") == 0))
           prime4 = 1;
      while (i < argc) {

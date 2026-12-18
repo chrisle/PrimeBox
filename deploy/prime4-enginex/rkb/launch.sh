@@ -1,6 +1,6 @@
 #!/bin/sh
 # /data/enginex/rkb/launch.sh — Foreground launcher for EngineX Dual OS Switch Mod (test-482-prime4)
-# Supports unified Pioneer XDJ-XZ (v1.26) & XDJ-RX3 (v1.20) selection via PRIMEBOX_MODEL=xz|rx3|auto.
+# Supports unified Pioneer XDJ-XZ (v1.26) & XDJ-RX3 (v1.20) selection via DUALBOOT_MODEL=xz|rx3|auto.
 # Contract requirements:
 #   - Regular executable file (chmod 0755), root-owned (0:0), NOT a symlink
 #   - Stays in the foreground for the session duration
@@ -24,34 +24,34 @@ pick_asset() {
 }
 
 # Target Pioneer model selection:
-#   1. explicit PRIMEBOX_MODEL=xz|rx3 wins;
+#   1. explicit DUALBOOT_MODEL=xz|rx3 wins;
 #   2. otherwise a model chosen in the Dual Boot Switch UI is read from
 #      /run/enginex/rkb-model (written by dual-os-helper 1.1.0, tmpfs);
 #   3. otherwise auto prefers XDJ-XZ if installed, else XDJ-RX3.
-PRIMEBOX_MODEL="${PRIMEBOX_MODEL:-auto}"
+DUALBOOT_MODEL="${DUALBOOT_MODEL:-auto}"
 MODEL_FILE="${ENGINEX_RKB_MODEL_FILE:-/run/enginex/rkb-model}"
-if [ "$PRIMEBOX_MODEL" = "auto" ] && [ -f "$MODEL_FILE" ] && [ ! -L "$MODEL_FILE" ]; then
+if [ "$DUALBOOT_MODEL" = "auto" ] && [ -f "$MODEL_FILE" ] && [ ! -L "$MODEL_FILE" ]; then
     REQ_MODEL=$(tr -d ' \t\r\n' < "$MODEL_FILE" 2>/dev/null || true)
     case "$REQ_MODEL" in
-        rx3|xz) PRIMEBOX_MODEL="$REQ_MODEL" ;;
+        rx3|xz) DUALBOOT_MODEL="$REQ_MODEL" ;;
     esac
 fi
-if [ "$PRIMEBOX_MODEL" = "auto" ]; then
+if [ "$DUALBOOT_MODEL" = "auto" ]; then
     if [ -x /data/xz-run/lib/ld-linux.so.3 ]; then
-        PRIMEBOX_MODEL="xz"
+        DUALBOOT_MODEL="xz"
     else
-        PRIMEBOX_MODEL="rx3"
+        DUALBOOT_MODEL="rx3"
     fi
 fi
-export PRIMEBOX_MODEL
+export DUALBOOT_MODEL
 
 # Test/diagnostic hook: print the resolved model and stop before touching hardware.
-if [ "${PRIMEBOX_MODEL_RESOLVE_ONLY:-0}" = "1" ]; then
-    echo "$PRIMEBOX_MODEL"
+if [ "${DUALBOOT_MODEL_RESOLVE_ONLY:-0}" = "1" ]; then
+    echo "$DUALBOOT_MODEL"
     exit 0
 fi
 
-if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+if [ "$DUALBOOT_MODEL" = "xz" ]; then
     CHROOT_DIR="${CHROOT_DIR:-${XZ_RUN:-/data/xz-run}}"
     RBP_BIN=$(pick_asset rbp-audio-xz)
 else
@@ -64,11 +64,11 @@ fi
 export CHROOT_DIR
 
 # Hardware detection (JC11 = Prime 4)
-if [ -z "${PRIMEBOX_DEVICE:-}" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
-    PRIMEBOX_DEVICE=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
+if [ -z "${DUALBOOT_DEVICE:-}" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
+    DUALBOOT_DEVICE=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
 fi
-[ -n "${PRIMEBOX_DEVICE:-}" ] || PRIMEBOX_DEVICE="JC11"
-export PRIMEBOX_DEVICE
+[ -n "${DUALBOOT_DEVICE:-}" ] || DUALBOOT_DEVICE="JC11"
+export DUALBOOT_DEVICE
 
 if [ -z "${DFB_ROTATE:-}" ]; then
     VSZ=$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null || true)
@@ -91,7 +91,7 @@ export DFB_SCALE_MODE="${DFB_SCALE_MODE:-fit}"
 export AUDIOSHIM_MIX_DECKS="${AUDIOSHIM_MIX_DECKS:-auto}"
 export USBWATCH_MODE="${USBWATCH_MODE:-all}"
 
-echo "[primebox-enginex] starting launch.sh (managed=${ENGINEX_RKB_MANAGED:-0}, model=$PRIMEBOX_MODEL, device=$PRIMEBOX_DEVICE, chroot=$CHROOT_DIR, rot=$DFB_ROTATE, scale=$DFB_SCALE_MODE)"
+echo "[dualboot-enginex] starting launch.sh (managed=${ENGINEX_RKB_MANAGED:-0}, model=$DUALBOOT_MODEL, device=$DUALBOOT_DEVICE, chroot=$CHROOT_DIR, rot=$DFB_ROTATE, scale=$DFB_SCALE_MODE)"
 
 # If launched manually outside enginex-rkb.service, stop engine.service;
 # when managed by Dual OS Switch (ENGINEX_RKB_MANAGED=1), enginex-rkb.service handles engine.service
@@ -103,7 +103,7 @@ systemctl stop edisksd.service 2>/dev/null || true
 sleep 1
 
 # Prime 4 hardware preparation
-if [ "$PRIMEBOX_DEVICE" = "JC11" ]; then
+if [ "$DUALBOOT_DEVICE" = "JC11" ]; then
     [ -w /sys/bus/platform/devices/sd-mux/state ] && echo external > /sys/bus/platform/devices/sd-mux/state 2>/dev/null || true
     [ -w /sys/module/snd_usb_midi/parameters/midi_buffer_size ] && echo 65536 > /sys/module/snd_usb_midi/parameters/midi_buffer_size 2>/dev/null || true
     [ -w /sys/class/misc/mali0/device/dvfs ] && echo 0 > /sys/class/misc/mali0/device/dvfs 2>/dev/null || true
@@ -123,13 +123,13 @@ DFB_SO=$(pick_asset libdirectfb_fbdev-rot16.so)
 
 for req in "$FIX_DEV" "$USB_WATCH" "$RBP_BIN" "$KNOB_SO" "$AUDIO_SO" "$FB_SO" "$DFB_SO"; do
     if [ ! -e "$req" ]; then
-        echo "[primebox-enginex] ERROR: missing required runtime asset: $req" >&2
+        echo "[dualboot-enginex] ERROR: missing required runtime asset: $req" >&2
         exit 1
     fi
 done
 
 if [ ! -d "$CHROOT_DIR/lib" ] || [ ! -x "$CHROOT_DIR/lib/ld-linux.so.3" ]; then
-    echo "[primebox-enginex] ERROR: missing soft-float chroot for model=$PRIMEBOX_MODEL at $CHROOT_DIR" >&2
+    echo "[dualboot-enginex] ERROR: missing soft-float chroot for model=$DUALBOOT_MODEL at $CHROOT_DIR" >&2
     exit 1
 fi
 
@@ -155,7 +155,7 @@ for d in "$CHROOT_DIR"/usr/lib/directfb-1.4-*/systems; do
     [ -d "$d" ] && DFB_SYS_DIR="$d" && break
 done
 if [ -z "$DFB_SYS_DIR" ]; then
-    if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+    if [ "$DUALBOOT_MODEL" = "xz" ]; then
         DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-0/systems"
     else
         DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-6/systems"
@@ -180,7 +180,7 @@ STOPPING=0
 
 cleanup() {
     STOPPING=1
-    echo "[primebox-enginex] shutting down..."
+    echo "[dualboot-enginex] shutting down..."
     sh "$USB_WATCH" stop >/dev/null 2>&1 || true
     if [ -n "$RBP_PID" ] && kill -0 "$RBP_PID" 2>/dev/null; then
         kill -TERM "$RBP_PID" 2>/dev/null || true
@@ -207,9 +207,9 @@ trap 'cleanup; exit 0' TERM INT
 trap 'cleanup' EXIT
 
 # Ethernet (eth0): preserve EngineX Web Console :8080 / DHCP / Internet IP when configured (-a),
-# or allow Pioneer AutoIP when PRIMEBOX_AUTOIP=1 or eth0 has no IPv4 address.
+# or allow Pioneer AutoIP when DUALBOOT_AUTOIP=1 or eth0 has no IPv4 address.
 RBP_NET_FLAG="-a"
-case "${PRIMEBOX_AUTOIP:-auto}" in
+case "${DUALBOOT_AUTOIP:-auto}" in
     1|yes|true) RBP_NET_FLAG="" ;;
     0|no|false) RBP_NET_FLAG="-a" ;;
     *)
@@ -221,8 +221,8 @@ case "${PRIMEBOX_AUTOIP:-auto}" in
 esac
 
 chroot "$CHROOT_DIR" env \
-    PRIMEBOX_MODEL="$PRIMEBOX_MODEL" \
-    PRIMEBOX_DEVICE="$PRIMEBOX_DEVICE" \
+    DUALBOOT_MODEL="$DUALBOOT_MODEL" \
+    DUALBOOT_DEVICE="$DUALBOOT_DEVICE" \
     DFB_ROTATE="$DFB_ROTATE" \
     DFB_CONVERT_32="$DFB_CONVERT_32" \
     DFB_SCALE_MODE="$DFB_SCALE_MODE" \

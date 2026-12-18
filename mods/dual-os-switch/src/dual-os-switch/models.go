@@ -5,7 +5,7 @@ package main
 // A runtime may advertise the Pioneer player models it can emulate in
 // /data/enginex/rkb/meta.json:
 //
-//	{"target":"primebox","name":"DualBoot Engine Prime4",
+//	{"target":"dualboot","name":"DualBoot Engine Prime4",
 //	 "models":[{"id":"rx3","name":"XDJ-RX3"},{"id":"xz","name":"XDJ-XZ"}]}
 //
 // The chosen model is handed to the runtime through the tmpfs file
@@ -28,7 +28,7 @@ type runtimeModel struct {
 }
 
 // knownModels is the allow-list of model ids and their default display names.
-// Ids match PRIMEBOX_MODEL values understood by the runtime scripts.
+// Ids match DUALBOOT_MODEL values understood by the runtime scripts.
 var knownModels = map[string]string{
 	"rx3": "XDJ-RX3",
 	"xz":  "XDJ-XZ",
@@ -116,7 +116,7 @@ func (c *controller) writeModelMarker(id string) error {
 }
 
 // clearModelMarker removes a stale choice so the runtime falls back to its
-// own default (PRIMEBOX_MODEL=auto) when no model is requested.
+// own default (DUALBOOT_MODEL=auto) when no model is requested.
 func (c *controller) clearModelMarker() {
 	_ = os.Remove(c.modelMarker())
 }

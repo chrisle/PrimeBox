@@ -45,7 +45,7 @@ async function startServer() {
   const app = express();
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'primebox-workbench', port: PORT });
+    res.json({ ok: true, service: 'dualboot-engine-prime4-workbench', port: PORT });
   });
 
   // List documentation entries
@@ -142,7 +142,7 @@ async function startServer() {
     const keyText =
       typeof req.body?.keyText === 'string' && req.body.keyText.length > 0
         ? req.body.keyText
-        : 'PRIMEBOX_SYNTHETIC_TEST_KEY_31B';
+        : 'DUALBOOT_SYNTHETIC_TEST_KEY_31B';
     const volumeId =
       typeof req.body?.volumeId === 'string' && req.body.volumeId.length > 0
         ? req.body.volumeId

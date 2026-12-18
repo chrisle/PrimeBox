@@ -1,6 +1,6 @@
 # 12 — Denon Prime 4 (JC11) support
 
-DualBoot Engine Prime4 supports **Denon DJ Prime 4 (1st generation, codename `JC11`)** alongside Denon Prime GO (`JP11`) using automatic runtime hardware detection via `/sys/firmware/devicetree/base/inmusic,product-code` (or the `PRIMEBOX_DEVICE=JC11` override).
+DualBoot Engine Prime4 supports **Denon DJ Prime 4 (1st generation, codename `JC11`)** alongside Denon Prime GO (`JP11`) using automatic runtime hardware detection via `/sys/firmware/devicetree/base/inmusic,product-code` (or the `DUALBOOT_DEVICE=JC11` override).
 
 ## 1. Hardware comparison: Prime GO (`JP11`) vs Prime 4 (`JC11`)
 
@@ -15,7 +15,7 @@ DualBoot Engine Prime4 supports **Denon DJ Prime 4 (1st generation, codename `JC
 
 ## 2. Prime 4 (`JC11`) MIDI & SysEx protocol
 
-All channels below are **0-based** in ALSA sequencer (`knobshim2.c` auto-selects this layout when `PRIMEBOX_DEVICE=JC11` or `inmusic,product-code == "JC11"`):
+All channels below are **0-based** in ALSA sequencer (`knobshim2.c` auto-selects this layout when `DUALBOOT_DEVICE=JC11` or `inmusic,product-code == "JC11"`):
 
 | Logical block | Channel (0-based) | Key mappings & notes |
 |---|---|---|
@@ -44,7 +44,7 @@ Unlike EngineX-OS (which renders QML `AK01_DISPLAY` `0x08 0x0B` bitmaps from pat
 
 ## 3. Environment overrides
 
-* `PRIMEBOX_DEVICE=JC11` — force Prime 4 mapping (auto-detected from devicetree)
+* `DUALBOOT_DEVICE=JC11` — force Prime 4 mapping (auto-detected from devicetree)
 * `PRIME4_MIXER_CH1=0`, `PRIME4_MIXER_CH2=1` — select which of the 4 mixer channels (0..3) drive RX3 Deck 1 / Deck 2
 * `PRIME4_OLED_IDLE_S=600` — seconds of MIDI inactivity before blanking all 8 OLEDs for burn-in protection (`0` disables)
 * `AUDIOSHIM_DEV=hw:X,0`, `AUDIOSHIM_CHANS=4|8|10`, `AUDIOSHIM_MASTER_CH=0`, `AUDIOSHIM_HP_CH=2` — override ALSA card/channel layout
@@ -56,13 +56,13 @@ Unlike EngineX-OS (which renders QML `AK01_DISPLAY` `0x08 0x0B` bitmaps from pat
 Run once as `root` on Ubuntu to check existing tools, install only missing packages, and cache Rust crates / DirectFB 1.4.16 source for isolated/offline builds:
 
 ```bash
-sudo ./scripts/build-primebox.sh --install-deps
+sudo ./scripts/build-dualboot-prime4.sh --install-deps
 ```
 
 Then run in a standard or isolated environment (no root needed):
 
 ```bash
-./scripts/build-primebox.sh --target=prime4
+./scripts/build-dualboot-prime4.sh --target=prime4
 ```
 
 Optional flags: `--rx3=/path/to/XDJRX3-rootfs`, `--upd=/path/to/XDJ-RX3.UPD`, `--directfb-src=/path/to/DirectFB`, `--check`. Output is packaged into `deploy/prime4/`.
@@ -83,7 +83,7 @@ This produces `deploy/prime4-enginex/` with the exact `/data/enginex/rkb/` runti
 
 * `launch.sh` (`0755`, root-owned, non-symlink regular file) — stays in the foreground, respects `ENGINEX_RKB_MANAGED=1`, leaves `stream-sync.service` active so Web Console `:8080` **Return to Engine OS** remains available, and handles `SIGTERM` cleanly.
 * `stop.sh` (`0755`, root-owned, non-symlink regular file) — graceful <8s shutdown hook restoring `edisksd.service`.
-* `meta.json` (`0644`, `{"target": "primebox", "name": "DualBoot Engine Prime4", "models": [{"id":"rx3","name":"XDJ-RX3"},{"id":"xz","name":"XDJ-XZ"}]}`) & `profile` (`0644`, systemd `EnvironmentFile`). The optional `models` list is what makes 1.1.0 offer **EngineX / XDJ-RX3 / XDJ-XZ**; the chosen id is handed to `launch.sh` as `/run/enginex/rkb-model`.
+* `meta.json` (`0644`, `{"target": "dualboot", "name": "DualBoot Engine Prime4", "models": [{"id":"rx3","name":"XDJ-RX3"},{"id":"xz","name":"XDJ-XZ"}]}`) & `profile` (`0644`, systemd `EnvironmentFile`). The optional `models` list is what makes 1.1.0 offer **EngineX / XDJ-RX3 / XDJ-XZ**; the chosen id is handed to `launch.sh` as `/run/enginex/rkb-model`.
 * `prime4-enginex-rkb.tar.gz` — reproducible root-owned tarball ready to unpack into `/data/enginex/rkb/`.
 
 Pełny poradnik wdrożenia na konsolę krok po kroku (PL): [`13-install-prime4-enginex.md`](13-install-prime4-enginex.md).

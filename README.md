@@ -70,10 +70,10 @@ Full instructions live in **[TUTORIAL.md](TUTORIAL.md)** and **[docs/12-prime4.m
 ```bash
 # 1. One-time root setup (checks existing tools, installs only missing packages,
 #    and caches offline Rust crates + DirectFB 1.4.16 source):
-sudo ./scripts/build-primebox.sh --install-deps
+sudo ./scripts/build-dualboot-prime4.sh --install-deps
 
 # 2. Build in one command (works in isolated / non-root environments):
-./scripts/build-primebox.sh --target=prime4   # or --target=primego
+./scripts/build-dualboot-prime4.sh --target=prime4   # or --target=primego
 
 # 3. Copy the packaged payload to your Denon unit and launch:
 scp deploy/prime4/* root@YOUR_PRIME4:/data/
@@ -88,7 +88,7 @@ On EngineX OS the bundled mod `dual-os-switch-1.1.0.tar.gz` adds a **Dual Boot**
 tile to Control Center, a row in the Web Console and an optional boot prompt.
 Each surface offers **EngineX OS**, **XDJ-RX3** and **XDJ-XZ**; the choice is
 written to `/run/enginex/rkb-model` and `launch.sh` boots that player mode
-(`PRIMEBOX_MODEL=auto`). Rebuild the archive with:
+(`DUALBOOT_MODEL=auto`). Rebuild the archive with:
 
 ```bash
 ./scripts/build-dual-os-switch.sh    # -> dual-os-switch-1.1.0.tar.gz

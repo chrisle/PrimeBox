@@ -19,7 +19,7 @@ import {
   PRIME4_HARDWARE_COMPARISON,
   PRIME4_SYSEX_REFERENCE,
   RUNTIME_GLOBALS,
-} from './data/primeboxData';
+} from './data/dualbootData';
 import {
   decodeBrowseEncoder,
   decodeMixerCc7Bit,
@@ -49,7 +49,7 @@ export function App() {
   const [docLoading, setDocLoading] = useState(false);
 
   // Synthetic rx3dec test state
-  const [keyText, setKeyText] = useState('PRIMEBOX_SYNTHETIC_TEST_KEY_31B');
+  const [keyText, setKeyText] = useState('DUALBOOT_SYNTHETIC_TEST_KEY_31B');
   const [volumeId, setVolumeId] = useState('UsbAuto');
   const [rx3TestResult, setRx3TestResult] = useState<Record<string, unknown> | null>(null);
   const [rx3Busy, setRx3Busy] = useState(false);
@@ -227,7 +227,7 @@ export function App() {
                   {deviceTarget === 'prime4' ? 'Denon Prime 4 (1st Gen, JC11)' : 'Denon Prime GO (JP11)'}
                 </h2>
                 <span className="font-mono text-xs text-zinc-400">
-                  PRIMEBOX_DEVICE={deviceTarget === 'prime4' ? 'JC11' : 'JP11'}
+                  DUALBOOT_DEVICE={deviceTarget === 'prime4' ? 'JC11' : 'JP11'}
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -269,7 +269,7 @@ export function App() {
 
             <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-2">
               <h3 className="text-sm font-semibold text-white">
-                Single-Command Ubuntu Build (`scripts/build-primebox.sh` / `scripts/build-enginex-prime4.sh`)
+                Single-Command Ubuntu Build (`scripts/build-dualboot-prime4.sh` / `scripts/build-enginex-prime4.sh`)
               </h3>
               <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-emerald-300">
 {deviceTarget === 'prime4'
@@ -280,12 +280,12 @@ sudo ./scripts/build-enginex-prime4.sh --install-deps --fetch-enginex
 ./scripts/build-enginex-prime4.sh
 
 # Or standalone DualBoot Engine Prime4 Prime 4 build without Dual OS Switch packaging:
-./scripts/build-primebox.sh --target=prime4`
+./scripts/build-dualboot-prime4.sh --target=prime4`
   : `# 1. One-time root setup (checks existing tools, installs only missing packages, caches offline deps):
-sudo ./scripts/build-primebox.sh --install-deps
+sudo ./scripts/build-dualboot-prime4.sh --install-deps
 
 # 2. Isolated / non-root build:
-./scripts/build-primebox.sh --target=primego`}
+./scripts/build-dualboot-prime4.sh --target=primego`}
               </pre>
             </section>
           </div>

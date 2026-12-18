@@ -8,7 +8,7 @@
 #   while safely excluding root/system eMMC and host-mounted partitions.
 #
 # Usage:  sh /data/usb-watch.sh start|stop|status|run
-# Env:    PRIMEBOX_DEVICE=JC11|JP11 (auto-detected from devicetree)
+# Env:    DUALBOOT_DEVICE=JC11|JP11 (auto-detected from devicetree)
 #         USBWATCH_MODE=auto|rear|all
 #         USBWATCH_BUSES="3 4"
 #         USBWATCH_POLL=1
@@ -34,7 +34,7 @@ detect_mode() {
     echo "all"
     return
   fi
-  dev="$PRIMEBOX_DEVICE"
+  dev="$DUALBOOT_DEVICE"
   if [ -z "$dev" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
     dev=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
   fi

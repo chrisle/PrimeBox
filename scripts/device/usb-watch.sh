@@ -8,8 +8,8 @@
 #   while safely excluding root/system eMMC and host-mounted partitions.
 #
 # Usage:  sh /data/usb-watch.sh start|stop|status|run
-# Env:    PRIMEBOX_DEVICE=JC11|JP11 (auto-detected from devicetree)
-#         PRIMEBOX_MODEL=xz|rx3 (selects chroot mount path)
+# Env:    DUALBOOT_DEVICE=JC11|JP11 (auto-detected from devicetree)
+#         DUALBOOT_MODEL=xz|rx3 (selects chroot mount path)
 #         CHROOT_DIR=/data/xz-run|/data/rbx3-run
 #         USBWATCH_MODE=auto|rear|all
 #         USBWATCH_BUSES="3 4"
@@ -18,7 +18,7 @@
 
 if [ -n "${CHROOT_DIR:-}" ]; then
   CHROOT="$CHROOT_DIR"
-elif [ "${PRIMEBOX_MODEL:-rx3}" = "xz" ] || { [ -d /data/xz-run/lib ] && [ ! -d /data/rbx3-run/lib ]; }; then
+elif [ "${DUALBOOT_MODEL:-rx3}" = "xz" ] || { [ -d /data/xz-run/lib ] && [ ! -d /data/rbx3-run/lib ]; }; then
   CHROOT="/data/xz-run"
 else
   CHROOT="/data/rbx3-run"
@@ -44,7 +44,7 @@ detect_mode() {
     echo "all"
     return
   fi
-  dev="$PRIMEBOX_DEVICE"
+  dev="$DUALBOOT_DEVICE"
   if [ -z "$dev" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
     dev=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
   fi

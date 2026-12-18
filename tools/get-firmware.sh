@@ -113,7 +113,7 @@ DEST="$(CDPATH= cd -- "$DEST" && pwd)"
 
 ensure_system_deps() {
     if [ "$SKIP_BUILD" -eq 0 ]; then
-        if ! "$REPO_ROOT/scripts/build-primebox.sh" --check >/dev/null 2>&1 || [ ! -x "$REPO_ROOT/.cache/bin/fluxcomp" ]; then
+        if ! "$REPO_ROOT/scripts/build-dualboot-prime4.sh" --check >/dev/null 2>&1 || [ ! -x "$REPO_ROOT/.cache/bin/fluxcomp" ]; then
             if [ "$(id -u)" -eq 0 ]; then
                 echo "[+] checking/installing missing build dependencies & DirectFB/fluxcomp cache..."
                 "$REPO_ROOT/scripts/build-enginex-prime4.sh" --install-deps
@@ -616,7 +616,7 @@ if [ "$SKIP_BUILD" -eq 0 ] && { [ -n "$XZ_ROOTFS_READY" ] || [ -n "$RX3_ROOTFS_R
     echo
     echo "[+] starting unified Prime 4 (EngineX Dual OS Switch) build..."
 
-    if ! "$REPO_ROOT/scripts/build-primebox.sh" --check >/dev/null 2>&1; then
+    if ! "$REPO_ROOT/scripts/build-dualboot-prime4.sh" --check >/dev/null 2>&1; then
         if [ "$(id -u)" -eq 0 ]; then
             echo "[+] installing missing Ubuntu build dependencies..."
             "$REPO_ROOT/scripts/build-enginex-prime4.sh" --install-deps

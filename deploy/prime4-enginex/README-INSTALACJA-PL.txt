@@ -9,7 +9,7 @@ pomiędzy EngineX OS / XDJ-RX3 / XDJ-XZ (modele z `rkb/meta.json`).
 Co już jest gotowe w tym folderze (`rkb/`):
   - rkb/launch.sh          (główny skrypt startowy dla enginex-rkb.service)
   - rkb/stop.sh            (czyszczenie przed powrotem do Engine OS)
-  - rkb/meta.json          ({"target": "primebox", "name": "DualBoot Engine Prime4",
+  - rkb/meta.json          ({"target": "dualboot", "name": "DualBoot Engine Prime4",
                              "models": [{"id":"rx3","name":"XDJ-RX3"},{"id":"xz","name":"XDJ-XZ"}]})
   - rkb/profile            (zmienne środowiskowe: JC11, DFB_CONVERT_32=1, JOG_PPR=512)
   - rkb/assets/fix-dev.sh

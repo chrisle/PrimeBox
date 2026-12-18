@@ -4,7 +4,7 @@
  * XDJ-RX3's rekordbox player (rbp) key space, plus LED & FX OLED feedback.
  *
  * Device auto-detection:
- *   Reads PRIMEBOX_DEVICE env ("JC11"/"prime4" or "JP11"/"primego") or falls
+ *   Reads DUALBOOT_DEVICE env ("JC11"/"prime4" or "JP11"/"primego") or falls
  *   back to /sys/firmware/devicetree/base/inmusic,product-code (default JP11).
  *
  * Prime 4 (JC11 — Engine OS JC11_Controller_Assignments.qml & Mixxx):
@@ -59,7 +59,7 @@
 #include <sys/mman.h>
 #include <stdarg.h>
 #include <sound/asequencer.h>
-#include "primebox_mixer.h"
+#include "dualboot_mixer.h"
 
 /* ---- real syscalls (bypass libc interposition) ---- */
 static int real_open(const char *p, int flags)
@@ -330,12 +330,12 @@ static const struct model_keys k_keys_xz = {
 };
 
 static struct model_keys g_keys;
-static struct primebox_mixer_state *g_mixer = NULL;
-static struct primebox_mixer_state  g_mixer_local;
+static struct dualboot_mixer_state *g_mixer = NULL;
+static struct dualboot_mixer_state  g_mixer_local;
 
 static void detect_target_model(void)
 {
-     const char *m = getenv("PRIMEBOX_MODEL");
+     const char *m = getenv("DUALBOOT_MODEL");
      if (m && (strcasecmp(m, "xz") == 0 || strcasecmp(m, "xdj-xz") == 0 ||
                strcasecmp(m, "xdjxz") == 0)) {
           g_model = MODEL_XZ;
@@ -436,7 +436,7 @@ static volatile int g_bfx_user_routed = 0;
 
 static void detect_device_profile(void)
 {
-     const char *env = getenv("PRIMEBOX_DEVICE");
+     const char *env = getenv("DUALBOOT_DEVICE");
      if (env && env[0]) {
           if (strcasecmp(env, "JC11") == 0 || strcasecmp(env, "prime4") == 0 ||
               strcasecmp(env, "PRIME4") == 0 || strcasecmp(env, "jc11") == 0) {
@@ -1719,21 +1719,21 @@ static void init_model_tables(void)
 
 static void init_shared_mixer(void)
 {
-     int mfd = real_open(PRIMEBOX_MIXER_PATH, O_RDWR | O_CREAT);
+     int mfd = real_open(DUALBOOT_MIXER_PATH, O_RDWR | O_CREAT);
      if (mfd >= 0) {
-          (void)chmod(PRIMEBOX_MIXER_PATH, 0666);
+          (void)chmod(DUALBOOT_MIXER_PATH, 0666);
           if (ftruncate(mfd, 4096) == 0) {
                void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0);
                if (p && p != MAP_FAILED) {
-                    g_mixer = (struct primebox_mixer_state *)p;
-                    primebox_mixer_init_defaults(g_mixer);
+                    g_mixer = (struct dualboot_mixer_state *)p;
+                    dualboot_mixer_init_defaults(g_mixer);
                     real_close(mfd);
                     return;
                }
           }
           real_close(mfd);
      }
-     primebox_mixer_init_defaults(&g_mixer_local);
+     dualboot_mixer_init_defaults(&g_mixer_local);
      g_mixer = &g_mixer_local;
 }
 

@@ -76,9 +76,9 @@ for arg in "$@"; do
   esac
 done
 
-log()  { printf '[primebox-enginex] %s\n' "$*"; }
-warn() { printf '[primebox-enginex][WARN] %s\n' "$*" >&2; }
-err()  { printf '[primebox-enginex][ERROR] %s\n' "$*" >&2; }
+log()  { printf '[dualboot-enginex] %s\n' "$*"; }
+warn() { printf '[dualboot-enginex][WARN] %s\n' "$*" >&2; }
+err()  { printf '[dualboot-enginex][ERROR] %s\n' "$*" >&2; }
 
 fetch_and_verify() {
   local filename="$1"
@@ -114,7 +114,7 @@ fetch_and_verify() {
 }
 
 if [ "$MODE" = "check" ]; then
-  exec "$SCRIPT_DIR/build-primebox.sh" --check
+  exec "$SCRIPT_DIR/build-dualboot-prime4.sh" --check
 fi
 
 stage_local_mod() {
@@ -145,14 +145,14 @@ if [ "$FETCH_IMG" -eq 1 ]; then
 fi
 
 if [ "$MODE" = "install-deps" ]; then
-  "$SCRIPT_DIR/build-primebox.sh" --install-deps --target=prime4 ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
+  "$SCRIPT_DIR/build-dualboot-prime4.sh" --install-deps --target=prime4 ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
   log "EngineX Dual OS Switch setup complete. Build offline/isolated with:"
   log "  ./scripts/build-enginex-prime4.sh"
   exit 0
 fi
 
 # 1. Run core DualBoot Engine Prime4 build for Denon Prime 4 (JC11)
-"$SCRIPT_DIR/build-primebox.sh" --target=prime4 ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
+"$SCRIPT_DIR/build-dualboot-prime4.sh" --target=prime4 ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
 
 # 2. Assemble strict Dual OS Switch /data/enginex/rkb bundle
 OUT_DIR="$REPO_ROOT/deploy/prime4-enginex"
@@ -200,7 +200,7 @@ import json, os, sys
 p = sys.argv[1]
 assert os.path.getsize(p) <= 4096, "meta.json exceeds 4096 bytes"
 d = json.load(open(p))
-assert d.get("target") in ("primebox", "cdj3000", "xdj-az", "xdj-rx3", "rkb"), f"invalid target: {d}"
+assert d.get("target") in ("dualboot", "cdj3000", "xdj-az", "xdj-rx3", "rkb"), f"invalid target: {d}"
 assert isinstance(d.get("name"), str) and len(d["name"]) > 0, "missing name"
 models = d.get("models", [])
 assert isinstance(models, list), "models must be a list"

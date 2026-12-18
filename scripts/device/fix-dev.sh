@@ -4,7 +4,7 @@ if [ -n "${1:-}" ]; then
   CHROOT="$1"
 elif [ -n "${CHROOT_DIR:-}" ]; then
   CHROOT="$CHROOT_DIR"
-elif [ "${PRIMEBOX_MODEL:-rx3}" = "xz" ] || { [ -d /data/xz-run/lib ] && [ ! -d /data/rbx3-run/lib ]; }; then
+elif [ "${DUALBOOT_MODEL:-rx3}" = "xz" ] || { [ -d /data/xz-run/lib ] && [ ! -d /data/rbx3-run/lib ]; }; then
   CHROOT="/data/xz-run"
 else
   CHROOT="/data/rbx3-run"

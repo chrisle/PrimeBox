@@ -59,7 +59,7 @@ func newTestEnv(t *testing.T, meta string) *testEnv {
 }
 
 const twoModelsMeta = `{
-  "target": "primebox",
+  "target": "dualboot",
   "name": "DualBoot Engine Prime4",
   "models": [
     {"id": "rx3", "name": "XDJ-RX3"},
@@ -192,7 +192,7 @@ func TestStartWithModelIsCaseInsensitive(t *testing.T) {
 }
 
 func TestStartRejectsModelNotOffered(t *testing.T) {
-	e := newTestEnv(t, `{"target":"primebox","name":"X","models":[{"id":"rx3"}]}`)
+	e := newTestEnv(t, `{"target":"dualboot","name":"X","models":[{"id":"rx3"}]}`)
 	_, err := e.c.Action(actionRequest{Action: "start", Model: "xz"})
 	if !errors.Is(err, errBadRequest) {
 		t.Fatalf("err = %v, want errBadRequest", err)
@@ -336,7 +336,7 @@ func TestBootAutoUsesRememberedModel(t *testing.T) {
 }
 
 func TestBootAutoSkipsModelNoLongerOffered(t *testing.T) {
-	e := newTestEnv(t, `{"target":"primebox","name":"X","models":[{"id":"rx3"}]}`)
+	e := newTestEnv(t, `{"target":"dualboot","name":"X","models":[{"id":"rx3"}]}`)
 	e.c.cfg.BootMode = "runtime"
 	e.c.cfg.BootModel = "xz"
 	e.c.autoLive = true
@@ -350,7 +350,7 @@ func TestBootAutoSkipsModelNoLongerOffered(t *testing.T) {
 }
 
 func TestBackwardCompatibleWithoutModels(t *testing.T) {
-	e := newTestEnv(t, `{"target":"primebox","name":"DualBoot Engine Prime4"}`)
+	e := newTestEnv(t, `{"target":"dualboot","name":"DualBoot Engine Prime4"}`)
 	st := e.c.Status()
 	if st.Models == nil || len(st.Models) != 0 {
 		t.Fatalf("models = %v, want empty non-nil", st.Models)

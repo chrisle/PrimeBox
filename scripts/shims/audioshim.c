@@ -11,7 +11,7 @@
 #include <ctype.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
-#include "primebox_mixer.h"
+#include "dualboot_mixer.h"
 
 /* Enforce GLIBC_2.4 versioning for libdl on glibc 2.13 */
 __asm__(".symver dlsym, dlsym@GLIBC_2.4");
@@ -93,8 +93,8 @@ static int  g_mix_decks    = 0;
 static int  g_config_read  = 0;
 
 /* Shared software mixer state (used when AUDIOSHIM_MIX_DECKS=1, e.g. XDJ-XZ) */
-static struct primebox_mixer_state *g_mixer = NULL;
-static struct primebox_mixer_state  g_mixer_fallback;
+static struct dualboot_mixer_state *g_mixer = NULL;
+static struct dualboot_mixer_state  g_mixer_fallback;
 
 #define D2_RING_FRAMES 16384 /* power of two */
 static float g_d2_ring[D2_RING_FRAMES * 2];
@@ -167,7 +167,7 @@ static void discover_alsa_device(void)
     if (env_mix && *env_mix && strcasecmp(env_mix, "auto") != 0) {
         g_mix_decks = (atoi(env_mix) != 0);
     } else {
-        const char *m = getenv("PRIMEBOX_MODEL");
+        const char *m = getenv("DUALBOOT_MODEL");
         g_mix_decks = (m && strcasecmp(m, "xz") == 0) ? 1 : 0;
     }
 
@@ -277,20 +277,20 @@ static void init_real_alsa(void)
     real_snd_ctl_close = dlsym(lib, "snd_ctl_close");
 
     if (g_mix_decks && !g_mixer) {
-        int mfd = open(PRIMEBOX_MIXER_PATH, O_RDWR | O_CREAT, 0666);
+        int mfd = open(DUALBOOT_MIXER_PATH, O_RDWR | O_CREAT, 0666);
         if (mfd >= 0) {
             if (ftruncate(mfd, 4096) == 0) {
                 void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0);
                 if (p && p != MAP_FAILED) {
-                    g_mixer = (struct primebox_mixer_state *)p;
-                    if (g_mixer->magic != PRIMEBOX_MIXER_MAGIC)
-                        primebox_mixer_init_defaults(g_mixer);
+                    g_mixer = (struct dualboot_mixer_state *)p;
+                    if (g_mixer->magic != DUALBOOT_MIXER_MAGIC)
+                        dualboot_mixer_init_defaults(g_mixer);
                 }
             }
             close(mfd);
         }
         if (!g_mixer) {
-            primebox_mixer_init_defaults(&g_mixer_fallback);
+            dualboot_mixer_init_defaults(&g_mixer_fallback);
             g_mixer = &g_mixer_fallback;
         }
     }
@@ -733,7 +733,7 @@ static inline float xfader_gain(uint8_t xf, uint8_t assign)
 }
 
 static void process_strip(int deck_idx, uint8_t strip_idx,
-                          const struct primebox_mixer_state *st,
+                          const struct dualboot_mixer_state *st,
                           float in_l, float in_r,
                           float a_low, float a_high,
                           float *pre_l, float *pre_r,
@@ -864,7 +864,7 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, snd_pcm_ufr
     if (m_off + 1 >= ch) m_off = 0;
 
     if (g_mix_decks && g_mixer) {
-        struct primebox_mixer_state st = *g_mixer;
+        struct dualboot_mixer_state st = *g_mixer;
         uint8_t s0 = (st.left_strip < 4) ? st.left_strip : 0;
         uint8_t s1 = (st.right_strip < 4) ? st.right_strip : 1;
         float a_low  = (g_hw_rate >= 47000) ? 0.036f : 0.039f;

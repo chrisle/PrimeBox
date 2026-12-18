@@ -1,10 +1,10 @@
 #!/bin/sh
 # tests/test-launch-model.sh — smoke test for the /run/enginex/rkb-model
-# handoff between dual-os-helper 1.1.0 and launch.sh (PRIMEBOX_MODEL=auto).
+# handoff between dual-os-helper 1.1.0 and launch.sh (DUALBOOT_MODEL=auto).
 #
 #   sh tests/test-launch-model.sh
 #
-# Uses PRIMEBOX_MODEL_RESOLVE_ONLY=1, which makes launch.sh print the resolved
+# Uses DUALBOOT_MODEL_RESOLVE_ONLY=1, which makes launch.sh print the resolved
 # model and exit before touching any hardware.
 set -eu
 
@@ -18,7 +18,7 @@ fail() { echo "FAIL: $*" >&2; FAILS=$((FAILS + 1)); }
 
 resolve() { # resolve <model-file-path> [extra env assignments...]
     model_file="$1"; shift
-    env PRIMEBOX_MODEL=auto PRIMEBOX_MODEL_RESOLVE_ONLY=1 \
+    env DUALBOOT_MODEL=auto DUALBOOT_MODEL_RESOLVE_ONLY=1 \
         ENGINEX_RKB_MODEL_FILE="$model_file" "$@" \
         sh "$LAUNCH" 2>/dev/null
 }
@@ -43,11 +43,11 @@ case "$got" in
     *) fail "unknown marker produced '$got'" ;;
 esac
 
-# 5. Explicit PRIMEBOX_MODEL wins over the marker file.
+# 5. Explicit DUALBOOT_MODEL wins over the marker file.
 printf 'xz\n' > "$TMP/explicit"
-got="$(env PRIMEBOX_MODEL=rx3 PRIMEBOX_MODEL_RESOLVE_ONLY=1 \
+got="$(env DUALBOOT_MODEL=rx3 DUALBOOT_MODEL_RESOLVE_ONLY=1 \
     ENGINEX_RKB_MODEL_FILE="$TMP/explicit" sh "$LAUNCH" 2>/dev/null)"
-[ "$got" = "rx3" ] || fail "explicit PRIMEBOX_MODEL ignored (got '$got')"
+[ "$got" = "rx3" ] || fail "explicit DUALBOOT_MODEL ignored (got '$got')"
 
 # 6. A symlinked marker is not trusted.
 printf 'xz\n' > "$TMP/real"

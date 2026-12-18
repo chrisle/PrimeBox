@@ -5,7 +5,7 @@ This guide is for maintainers taking over the **Dual OS Switch** official Mod (s
 ## 1. Boundary Rules (Must Always Hold)
 
 1. **No proprietary vendor material:** Never commit third-party firmware images, vendor binaries, patched executables, firmware decryption tools, or cryptographic keys to EngineX OS or this Mod.
-2. **Respect upstream licenses:** External projects without a license file (such as [PrimeBox](https://github.com/chrisle/PrimeBox)) may be linked as references for users, but **never** copy code from them into this repository.
+2. **Respect upstream licenses:** External projects without a license file may be linked as references for users, but **never** copy code from them into this repository.
 3. **Never alter boot partitions or critical services:** Never modify `/boot`, the kernel, device trees, `sshd.service`, `connman.service`, or `multi-user.target.wants/` to enable an alternate OS at boot. Power loss must always leave the deck bootable into EngineX OS.
 4. **No Python on the deck:** Engine OS ships no Python interpreter (`#208`). The Mod helper must remain a static Go binary (`CGO_ENABLED=0`, `armv7` + `arm64`) started by BusyBox-compatible `start.sh`.
 
@@ -53,17 +53,17 @@ This guide is for maintainers taking over the **Dual OS Switch** official Mod (s
 3. `/data/enginex/rkb/stop.sh` (optional) follows the same ownership/mode/non-symlink rules and is executed best-effort with an 8 s bounded timeout (`SIGTERM` -> `SIGKILL`) before `systemctl stop enginex-rkb.service`.
 4. `/data/enginex/rkb/meta.json` (optional, regular non-symlink file, first `4096` bytes read):
    ```json
-   {"target": "primebox", "name": "DualBoot Engine Prime4"}
+   {"target": "dualboot", "name": "DualBoot Engine Prime4"}
    ```
-   Allowed `target` values: `primebox`, `cdj3000`, `xdj-az`, `xdj-rx3`, `rkb` (unknown values normalize to `rkb`). `name` is stripped of control characters/quotes/backslashes and truncated cleanly to 48 UTF-8 runes.
+   Allowed `target` values: `dualboot`, `cdj3000`, `xdj-az`, `xdj-rx3`, `rkb` (unknown values normalize to `rkb`). `name` is stripped of control characters/quotes/backslashes and truncated cleanly to 48 UTF-8 runes.
 5. `ENGINEX_RKB_MANAGED=1` is forced by `enginex-rkb-switch run` before `exec`ing `launch.sh`. Managed runtimes should leave `stream-sync.service` running and let `enginex-rkb.service` restore `engine.service` on exit.
 6. `meta.json` may additionally advertise emulated player models:
    ```json
-   {"target": "primebox", "name": "DualBoot Engine Prime4",
+   {"target": "dualboot", "name": "DualBoot Engine Prime4",
     "models": [{"id": "rx3", "name": "XDJ-RX3"}, {"id": "xz", "name": "XDJ-XZ"}]}
    ```
    Accepted ids are `rx3` and `xz`; unknown ids and duplicates are dropped, names are sanitized like `name`, and a malformed `models` value is ignored without affecting `target`/`name`.
-7. Before `enginex-rkb-switch start`, `dual-os-helper` atomically writes the selected id to `/run/enginex/rkb-model` (regular file, `0644`, one line). The file is removed after a stop or a failed start. Runtimes that read it (DualBoot Engine Prime4 `launch.sh` with `PRIMEBOX_MODEL=auto`) boot the matching player mode; runtimes that ignore it behave exactly as in 1.0.0.
+7. Before `enginex-rkb-switch start`, `dual-os-helper` atomically writes the selected id to `/run/enginex/rkb-model` (regular file, `0644`, one line). The file is removed after a stop or a failed start. Runtimes that read it (DualBoot Engine Prime4 `launch.sh` with `DUALBOOT_MODEL=auto`) boot the matching player mode; runtimes that ignore it behave exactly as in 1.0.0.
 
 ### 1.1.0 protocol additions (backward compatible)
 

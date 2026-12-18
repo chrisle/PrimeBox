@@ -4,23 +4,23 @@
 
 for arg in "$@"; do
     case "$arg" in
-        --model=*) PRIMEBOX_MODEL="${arg#*=}" ;;
-        xz|rx3|auto) PRIMEBOX_MODEL="$arg" ;;
+        --model=*) DUALBOOT_MODEL="${arg#*=}" ;;
+        xz|rx3|auto) DUALBOOT_MODEL="$arg" ;;
     esac
 done
 
 # 0. Select target Pioneer model (auto prefers xz if /data/xz-run exists, else rx3)
-PRIMEBOX_MODEL="${PRIMEBOX_MODEL:-auto}"
-if [ "$PRIMEBOX_MODEL" = "auto" ]; then
+DUALBOOT_MODEL="${DUALBOOT_MODEL:-auto}"
+if [ "$DUALBOOT_MODEL" = "auto" ]; then
     if [ -x /data/xz-run/lib/ld-linux.so.3 ]; then
-        PRIMEBOX_MODEL="xz"
+        DUALBOOT_MODEL="xz"
     else
-        PRIMEBOX_MODEL="rx3"
+        DUALBOOT_MODEL="rx3"
     fi
 fi
-export PRIMEBOX_MODEL
+export DUALBOOT_MODEL
 
-if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+if [ "$DUALBOOT_MODEL" = "xz" ]; then
     CHROOT_DIR="${CHROOT_DIR:-/data/xz-run}"
     RBP_SRC="/data/rbp-audio-xz"
     [ -e "$RBP_SRC" ] || RBP_SRC="/data/rbp-audio"
@@ -31,12 +31,12 @@ else
 fi
 export CHROOT_DIR
 
-# Detect host hardware model from devicetree (overridable via PRIMEBOX_DEVICE)
-if [ -z "$PRIMEBOX_DEVICE" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
-    PRIMEBOX_DEVICE=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
+# Detect host hardware model from devicetree (overridable via DUALBOOT_DEVICE)
+if [ -z "$DUALBOOT_DEVICE" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
+    DUALBOOT_DEVICE=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
 fi
-[ -n "$PRIMEBOX_DEVICE" ] || PRIMEBOX_DEVICE="JP11"
-export PRIMEBOX_DEVICE
+[ -n "$DUALBOOT_DEVICE" ] || DUALBOOT_DEVICE="JP11"
+export DUALBOOT_DEVICE
 
 # Determine display rotation dynamically from DFB_ROTATE / fb geometry / devicetree
 if [ -z "$DFB_ROTATE" ]; then
@@ -59,14 +59,14 @@ export DFB_CONVERT_32="${DFB_CONVERT_32:-1}"
 export DFB_SCALE_MODE="${DFB_SCALE_MODE:-fit}"
 export AUDIOSHIM_MIX_DECKS="${AUDIOSHIM_MIX_DECKS:-auto}"
 
-echo "DualBoot Engine Prime4 launcher: model=$PRIMEBOX_MODEL device=$PRIMEBOX_DEVICE chroot=$CHROOT_DIR rot=$DFB_ROTATE scale=$DFB_SCALE_MODE"
+echo "DualBoot Engine Prime4 launcher: model=$DUALBOOT_MODEL device=$DUALBOOT_DEVICE chroot=$CHROOT_DIR rot=$DFB_ROTATE scale=$DFB_SCALE_MODE"
 
 # 1. Stop Engine OS service and disk daemon (mandatory — releases audio, USB, controls)
 systemctl stop engine.service edisksd.service 2>/dev/null
 sleep 1
 
 # Prime 4 (JC11) optional hardware tuning per Engine OS setup scripts
-if [ "$PRIMEBOX_DEVICE" = "JC11" ]; then
+if [ "$DUALBOOT_DEVICE" = "JC11" ]; then
     [ -w /sys/bus/platform/devices/sd-mux/state ] && echo external > /sys/bus/platform/devices/sd-mux/state 2>/dev/null
     [ -w /sys/module/snd_usb_midi/parameters/midi_buffer_size ] && echo 65536 > /sys/module/snd_usb_midi/parameters/midi_buffer_size 2>/dev/null
     [ -w /sys/class/misc/mali0/device/dvfs ] && echo 0 > /sys/class/misc/mali0/device/dvfs 2>/dev/null
@@ -102,7 +102,7 @@ for d in "$CHROOT_DIR"/usr/lib/directfb-1.4-*/systems; do
     [ -d "$d" ] && DFB_SYS_DIR="$d" && break
 done
 if [ -z "$DFB_SYS_DIR" ]; then
-    if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+    if [ "$DUALBOOT_MODEL" = "xz" ]; then
         DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-0/systems"
     else
         DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-6/systems"
@@ -126,7 +126,7 @@ sh /data/usb-watch.sh stop
 
 # Decide Ethernet AutoIP (-a suppresses Pioneer eth0 AutoIP overwrite when host eth0 already has an IP)
 RBP_NET_FLAG="-a"
-case "${PRIMEBOX_AUTOIP:-auto}" in
+case "${DUALBOOT_AUTOIP:-auto}" in
     1|yes|true) RBP_NET_FLAG="" ;;
     0|no|false) RBP_NET_FLAG="-a" ;;
     *)
@@ -139,8 +139,8 @@ esac
 
 # 8. Start rbp cleanly inside chroot
 nohup chroot "$CHROOT_DIR" env \
-    PRIMEBOX_MODEL="$PRIMEBOX_MODEL" \
-    PRIMEBOX_DEVICE="$PRIMEBOX_DEVICE" \
+    DUALBOOT_MODEL="$DUALBOOT_MODEL" \
+    DUALBOOT_DEVICE="$DUALBOOT_DEVICE" \
     DFB_ROTATE="$DFB_ROTATE" \
     DFB_CONVERT_32="$DFB_CONVERT_32" \
     DFB_SCALE_MODE="$DFB_SCALE_MODE" \
@@ -150,7 +150,7 @@ nohup chroot "$CHROOT_DIR" env \
     LD_PRELOAD=/usr/lib/fbshim.so:/usr/lib/audioshim.so:/usr/lib/knobshim.so \
     /lib/ld-linux.so.3 /root/pdj/rbp $RBP_NET_FLAG </dev/null >/data/rbp-p.log 2>&1 &
 
-echo "launched rbp ($PRIMEBOX_MODEL/$PRIMEBOX_DEVICE), waiting for initialization..."
+echo "launched rbp ($DUALBOOT_MODEL/$DUALBOOT_DEVICE), waiting for initialization..."
 RBP=""
 for i in $(seq 1 30); do
   RBP=$(ps w | awk '/\/root\/pdj\/rbp/ && !/sh -c/ && !/awk/ {print $1; exit}')
@@ -162,7 +162,7 @@ for i in $(seq 1 30); do
 done
 
 # 9. Start USB watcher once rbp is ready
-CHROOT_DIR="$CHROOT_DIR" PRIMEBOX_MODEL="$PRIMEBOX_MODEL" sh /data/usb-watch.sh start
+CHROOT_DIR="$CHROOT_DIR" DUALBOOT_MODEL="$DUALBOOT_MODEL" sh /data/usb-watch.sh start
 
 # 10. Wait while rbp is running (so launcher doesn't redraw on top of rbp)
 if [ -n "$RBP" ]; then

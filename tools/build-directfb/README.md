@@ -23,7 +23,7 @@ DirectFB tree yourself and apply the diff:
 ```bash
 git clone --branch directfb-1.4 https://github.com/deniskropp/DirectFB.git directfb
 cd directfb
-patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff
+patch -p1 < /path/to/DualBoot-Engine-Prime4/tools/build-directfb/directfb-full.diff
 ```
 
 The diff contains the usual patch context lines from DirectFB plus the
@@ -65,7 +65,7 @@ git clone --branch directfb-1.4 https://github.com/deniskropp/DirectFB.git direc
 cd directfb
 
 # 2. apply the patches
-patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff
+patch -p1 < /path/to/DualBoot-Engine-Prime4/tools/build-directfb/directfb-full.diff
 
 # 3. configure against the RX3 sysroot so the module references only
 #    GLIBC_2.4/2.7 symbols (glibc 2.13 target).

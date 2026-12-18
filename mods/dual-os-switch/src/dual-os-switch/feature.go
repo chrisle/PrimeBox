@@ -369,7 +369,7 @@ func defaultNameForTarget(target string) string {
 		return "XDJ-AZ"
 	case "xdj-rx3":
 		return "XDJ-RX3"
-	case "primebox":
+	case "dualboot":
 		return "DualBoot Engine Prime4"
 	default:
 		return "RKB System"
@@ -391,7 +391,7 @@ func readMetaJSON(dir string) (target, name string) {
 			}
 			if json.Unmarshal(raw, &meta) == nil {
 				switch strings.TrimSpace(meta.Target) {
-				case "cdj3000", "xdj-az", "xdj-rx3", "primebox", "rkb":
+				case "cdj3000", "xdj-az", "xdj-rx3", "dualboot", "rkb":
 					target = strings.TrimSpace(meta.Target)
 				}
 				name = sanitizeDisplayName(meta.Name)

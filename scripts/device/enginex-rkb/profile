@@ -1,9 +1,9 @@
 # EnvironmentFile loaded by enginex-rkb.service (dual-os-switch contract)
 # Note: Do not override PATH, unit names, runtime paths, or ENGINEX_RKB_MANAGED.
 # Target player model: xz (XDJ-XZ), rx3 (XDJ-RX3), or auto (prefers xz if installed, else rx3)
-PRIMEBOX_MODEL=auto
-PRIMEBOX_DEVICE=JC11
-PRIMEBOX_AUTOIP=auto
+DUALBOOT_MODEL=auto
+DUALBOOT_DEVICE=JC11
+DUALBOOT_AUTOIP=auto
 DFB_CONVERT_32=1
 DFB_SCALE_MODE=fit
 AUDIOSHIM_MIX_DECKS=auto

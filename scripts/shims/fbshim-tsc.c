@@ -246,7 +246,7 @@ static void init_model_fb_geom(void)
     if (g_model_inited) return;
     g_model_inited = 1;
 
-    const char *m = getenv("PRIMEBOX_MODEL");
+    const char *m = getenv("DUALBOOT_MODEL");
     if (m && (strcasecmp(m, "xz") == 0 || strcasecmp(m, "XDJ-XZ") == 0 || strcasecmp(m, "xdjxz") == 0)) {
         g_is_xz = 1;
         g_log_w = 800;
@@ -754,7 +754,7 @@ static int tsc_open_impl(int is_ak)
     pthread_mutex_lock(&g_touch_lock);
     if (is_ak) {
         g_opened_ak = 1;
-        const char *m = getenv("PRIMEBOX_MODEL");
+        const char *m = getenv("DUALBOOT_MODEL");
         if (!m || !*m || strcasecmp(m, "auto") == 0) {
             g_is_xz = 1;
             g_log_w = 800;

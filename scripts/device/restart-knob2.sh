@@ -4,22 +4,22 @@
 
 for arg in "$@"; do
     case "$arg" in
-        --model=*) PRIMEBOX_MODEL="${arg#*=}" ;;
-        xz|rx3|auto) PRIMEBOX_MODEL="$arg" ;;
+        --model=*) DUALBOOT_MODEL="${arg#*=}" ;;
+        xz|rx3|auto) DUALBOOT_MODEL="$arg" ;;
     esac
 done
 
-PRIMEBOX_MODEL="${PRIMEBOX_MODEL:-auto}"
-if [ "$PRIMEBOX_MODEL" = "auto" ]; then
+DUALBOOT_MODEL="${DUALBOOT_MODEL:-auto}"
+if [ "$DUALBOOT_MODEL" = "auto" ]; then
     if [ -x /data/xz-run/lib/ld-linux.so.3 ]; then
-        PRIMEBOX_MODEL="xz"
+        DUALBOOT_MODEL="xz"
     else
-        PRIMEBOX_MODEL="rx3"
+        DUALBOOT_MODEL="rx3"
     fi
 fi
-export PRIMEBOX_MODEL
+export DUALBOOT_MODEL
 
-if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+if [ "$DUALBOOT_MODEL" = "xz" ]; then
     CHROOT_DIR="${CHROOT_DIR:-/data/xz-run}"
     RBP_SRC="/data/rbp-audio-xz"
     [ -e "$RBP_SRC" ] || RBP_SRC="/data/rbp-audio"
@@ -30,11 +30,11 @@ else
 fi
 export CHROOT_DIR
 
-if [ -z "$PRIMEBOX_DEVICE" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
-    PRIMEBOX_DEVICE=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
+if [ -z "$DUALBOOT_DEVICE" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
+    DUALBOOT_DEVICE=$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/inmusic,product-code 2>/dev/null)
 fi
-[ -n "$PRIMEBOX_DEVICE" ] || PRIMEBOX_DEVICE="JP11"
-export PRIMEBOX_DEVICE
+[ -n "$DUALBOOT_DEVICE" ] || DUALBOOT_DEVICE="JP11"
+export DUALBOOT_DEVICE
 
 if [ -z "$DFB_ROTATE" ]; then
     VSZ=$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)
@@ -52,7 +52,7 @@ export AUDIOSHIM_MIX_DECKS="${AUDIOSHIM_MIX_DECKS:-auto}"
 systemctl stop engine.service edisksd.service 2>/dev/null
 sleep 1
 
-if [ "$PRIMEBOX_DEVICE" = "JC11" ]; then
+if [ "$DUALBOOT_DEVICE" = "JC11" ]; then
     [ -w /sys/bus/platform/devices/sd-mux/state ] && echo external > /sys/bus/platform/devices/sd-mux/state 2>/dev/null
     [ -w /sys/module/snd_usb_midi/parameters/midi_buffer_size ] && echo 65536 > /sys/module/snd_usb_midi/parameters/midi_buffer_size 2>/dev/null
 fi
@@ -87,7 +87,7 @@ for d in "$CHROOT_DIR"/usr/lib/directfb-1.4-*/systems; do
     [ -d "$d" ] && DFB_SYS_DIR="$d" && break
 done
 if [ -z "$DFB_SYS_DIR" ]; then
-    if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+    if [ "$DUALBOOT_MODEL" = "xz" ]; then
         DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-0/systems"
     else
         DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-6/systems"
@@ -109,7 +109,7 @@ sleep 1
 sh /data/usb-watch.sh stop
 
 RBP_NET_FLAG="-a"
-case "${PRIMEBOX_AUTOIP:-auto}" in
+case "${DUALBOOT_AUTOIP:-auto}" in
     1|yes|true) RBP_NET_FLAG="" ;;
     0|no|false) RBP_NET_FLAG="-a" ;;
     *)
@@ -123,8 +123,8 @@ esac
 # Start rbp cleanly inside chroot with native environment (no strace)
 rm -f /data/rbp-p.log
 nohup chroot "$CHROOT_DIR" env \
-    PRIMEBOX_MODEL="$PRIMEBOX_MODEL" \
-    PRIMEBOX_DEVICE="$PRIMEBOX_DEVICE" \
+    DUALBOOT_MODEL="$DUALBOOT_MODEL" \
+    DUALBOOT_DEVICE="$DUALBOOT_DEVICE" \
     DFB_ROTATE="$DFB_ROTATE" \
     DFB_CONVERT_32="$DFB_CONVERT_32" \
     DFB_SCALE_MODE="$DFB_SCALE_MODE" \
@@ -134,7 +134,7 @@ nohup chroot "$CHROOT_DIR" env \
     LD_PRELOAD=/usr/lib/fbshim.so:/usr/lib/audioshim.so:/usr/lib/knobshim.so \
     /lib/ld-linux.so.3 /root/pdj/rbp $RBP_NET_FLAG </dev/null >/data/rbp-p.log 2>&1 &
 
-echo "launched rbp ($PRIMEBOX_MODEL/$PRIMEBOX_DEVICE), waiting for initialization..."
+echo "launched rbp ($DUALBOOT_MODEL/$DUALBOOT_DEVICE), waiting for initialization..."
 for i in $(seq 1 30); do
   RBP=$(ps w | awk '/\/root\/pdj\/rbp/ && !/sh -c/ && !/strace/ && !/awk/ {print $1; exit}')
   if [ -n "$RBP" ] && ls -l /proc/$RBP/fd 2>/dev/null | grep -q udev_usb1; then
@@ -145,6 +145,6 @@ for i in $(seq 1 30); do
 done
 
 # Start USB watcher once rbp is ready
-CHROOT_DIR="$CHROOT_DIR" PRIMEBOX_MODEL="$PRIMEBOX_MODEL" sh /data/usb-watch.sh start
+CHROOT_DIR="$CHROOT_DIR" DUALBOOT_MODEL="$DUALBOOT_MODEL" sh /data/usb-watch.sh start
 echo "--- knobshim log ---"
 cat /tmp/knobshim.log 2>/dev/null

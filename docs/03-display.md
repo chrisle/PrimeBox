@@ -80,7 +80,7 @@ git clone https://github.com/deniskropp/DirectFB.git
 cd DirectFB && git checkout v1.4.16     # or your preferred 1.4.x tree
 
 # 2. apply the DualBoot Engine Prime4 fbdev changes
-patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff
+patch -p1 < /path/to/DualBoot-Engine-Prime4/tools/build-directfb/directfb-full.diff
 
 # 3. build only the fbdev module against the RX3 sysroot
 ./autogen.sh --host=arm-linux-gnueabi \

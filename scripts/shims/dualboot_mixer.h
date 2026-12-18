@@ -1,14 +1,14 @@
-#ifndef PRIMEBOX_MIXER_H
-#define PRIMEBOX_MIXER_H
+#ifndef DUALBOOT_MIXER_H
+#define DUALBOOT_MIXER_H
 
 #include <stdint.h>
 
-#define PRIMEBOX_MIXER_PATH  "/tmp/.primebox_mixer"
-#define PRIMEBOX_MIXER_MAGIC 0x50424D31u /* "PBM1" */
+#define DUALBOOT_MIXER_PATH  "/tmp/.dualboot_mixer"
+#define DUALBOOT_MIXER_MAGIC 0x44424D31u /* "DBM1" */
 
 /* Shared software-mixer state written by knobshim2.so and read by audioshim.so
  * when mixing XDJ-XZ's 2 raw stereo deck streams onto Prime 4 / Prime GO ALSA. */
-struct primebox_mixer_state {
+struct dualboot_mixer_state {
      uint32_t magic;
      uint32_t version;
      uint32_t seq;
@@ -35,7 +35,7 @@ struct primebox_mixer_state {
      uint8_t reserved[7];
 };
 
-static inline void primebox_mixer_init_defaults(struct primebox_mixer_state *st)
+static inline void dualboot_mixer_init_defaults(struct dualboot_mixer_state *st)
 {
      for (int i = 0; i < 4; i++) {
           st->trim[i] = 64;
@@ -58,7 +58,7 @@ static inline void primebox_mixer_init_defaults(struct primebox_mixer_state *st)
      st->master_lvl = 127;
      st->version = 1;
      st->seq = 1;
-     st->magic = PRIMEBOX_MIXER_MAGIC;
+     st->magic = DUALBOOT_MIXER_MAGIC;
 }
 
 #endif
