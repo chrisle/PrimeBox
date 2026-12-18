@@ -1,4 +1,8 @@
 {
   "target": "primebox",
-  "name": "PrimeBox (XDJ-XZ / RX3)"
+  "name": "DualBoot Engine Prime4",
+  "models": [
+    {"id": "rx3", "name": "XDJ-RX3"},
+    {"id": "xz", "name": "XDJ-XZ"}
+  ]
 }

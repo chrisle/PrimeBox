@@ -1,5 +1,5 @@
 #!/bin/sh
-# get-firmware.sh - full automated PrimeBox setup for XDJ-XZ (v1.26) & XDJ-RX3 (v1.20):
+# get-firmware.sh - full automated DualBoot Engine Prime4 setup for XDJ-XZ (v1.26) & XDJ-RX3 (v1.20):
 #   1) select target (--target=xz|rx3|all, or interactive menu)
 #   2) download official Pioneer/AlphaTheta firmware (.UPD)
 #   3) download official GPL archives and extract/verify keys/xz-aes256.key & keys/aes256.key

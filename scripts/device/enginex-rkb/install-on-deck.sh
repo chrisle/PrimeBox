@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs PrimeBox into /data/enginex/rkb/ with exact Dual OS Switch Mod permissions & ownership.
+# Installs DualBoot Engine Prime4 into /data/enginex/rkb/ with exact Dual OS Switch Mod permissions & ownership.
 # Can be run directly on the Prime 4 (over SSH) or remotely:
 #   On deck:   sh install-on-deck.sh
 #   From PC:   sh install-on-deck.sh root@<PRIME4_IP>

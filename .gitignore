@@ -37,3 +37,12 @@ target/
 Thumbs.db
 *.swp
 *~
+
+# --- Dual OS Switch mod (own GPL mod, not firmware) ---------------------------
+# Release archives at repo root are tracked; built helper binaries are not.
+!/dual-os-switch-*.tar.gz
+/mods/dual-os-switch/bin/
+
+# --- Local scratch -----------------------------------------------------------
+/.work/
+/.cache/

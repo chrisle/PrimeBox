@@ -1,6 +1,6 @@
 # Notice, copyright and legal
 
-PrimeBox is an independent interoperability/preservation project. It is **not
+DualBoot Engine Prime4 is an independent interoperability/preservation project. It is **not
 affiliated with, endorsed by, or sponsored by** Pioneer DJ, AlphaTheta
 Corporation, Denon DJ, inMusic, or any of their subsidiaries.
 

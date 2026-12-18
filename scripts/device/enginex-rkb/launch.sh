@@ -23,8 +23,19 @@ pick_asset() {
     fi
 }
 
-# Target Pioneer model selection (auto prefers XDJ-XZ if installed, else XDJ-RX3)
+# Target Pioneer model selection:
+#   1. explicit PRIMEBOX_MODEL=xz|rx3 wins;
+#   2. otherwise a model chosen in the Dual Boot Switch UI is read from
+#      /run/enginex/rkb-model (written by dual-os-helper 1.1.0, tmpfs);
+#   3. otherwise auto prefers XDJ-XZ if installed, else XDJ-RX3.
 PRIMEBOX_MODEL="${PRIMEBOX_MODEL:-auto}"
+MODEL_FILE="${ENGINEX_RKB_MODEL_FILE:-/run/enginex/rkb-model}"
+if [ "$PRIMEBOX_MODEL" = "auto" ] && [ -f "$MODEL_FILE" ] && [ ! -L "$MODEL_FILE" ]; then
+    REQ_MODEL=$(tr -d ' \t\r\n' < "$MODEL_FILE" 2>/dev/null || true)
+    case "$REQ_MODEL" in
+        rx3|xz) PRIMEBOX_MODEL="$REQ_MODEL" ;;
+    esac
+fi
 if [ "$PRIMEBOX_MODEL" = "auto" ]; then
     if [ -x /data/xz-run/lib/ld-linux.so.3 ]; then
         PRIMEBOX_MODEL="xz"
@@ -33,6 +44,12 @@ if [ "$PRIMEBOX_MODEL" = "auto" ]; then
     fi
 fi
 export PRIMEBOX_MODEL
+
+# Test/diagnostic hook: print the resolved model and stop before touching hardware.
+if [ "${PRIMEBOX_MODEL_RESOLVE_ONLY:-0}" = "1" ]; then
+    echo "$PRIMEBOX_MODEL"
+    exit 0
+fi
 
 if [ "$PRIMEBOX_MODEL" = "xz" ]; then
     CHROOT_DIR="${CHROOT_DIR:-${XZ_RUN:-/data/xz-run}}"
@@ -92,7 +109,7 @@ if [ "$PRIMEBOX_DEVICE" = "JC11" ]; then
     [ -w /sys/class/misc/mali0/device/dvfs ] && echo 0 > /sys/class/misc/mali0/device/dvfs 2>/dev/null || true
 fi
 
-# Kill any stale PrimeBox processes from an interrupted run
+# Kill any stale DualBoot Engine Prime4 processes from an interrupted run
 for p in $(ps w | awk '$0 ~ /[r]oot\/pdj\/[r]bp|[e]db_streamd|[u]sb-watch/ {print $1}'); do
     kill -9 "$p" 2>/dev/null || true
 done

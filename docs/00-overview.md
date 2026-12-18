@@ -1,6 +1,6 @@
 # 00 — Overview
 
-PrimeBox runs the **Pioneer DJ XDJ-RX3 standalone rekordbox player** on a
+DualBoot Engine Prime4 runs the **Pioneer DJ XDJ-RX3 standalone rekordbox player** on a
 **Denon DJ Prime GO**. The two machines are very different, but both are ARMv7
 Linux devices, and the XDJ-RX3 firmware happens to build its player as
 soft-float ARM32 — which the Prime GO's kernel executes natively.

@@ -67,7 +67,7 @@ Three coordinated pieces:
     rendering into a system-memory source buffer (no tearing),
   * force `DLBM_TRIPLE` at layer init so flips actually occur.
 * Rotation direction is selected at runtime with `DFB_ROTATE=left` (90° CCW),
-  `right`, or `180`. PrimeBox uses `DFB_ROTATE=left`.
+  `right`, or `180`. DualBoot Engine Prime4 uses `DFB_ROTATE=left`.
 
 ## 3. Building the patched DirectFB fbdev module
 
@@ -79,7 +79,7 @@ build whose dynamic symbols are glibc-2.13 compatible.
 git clone https://github.com/deniskropp/DirectFB.git
 cd DirectFB && git checkout v1.4.16     # or your preferred 1.4.x tree
 
-# 2. apply the PrimeBox fbdev changes
+# 2. apply the DualBoot Engine Prime4 fbdev changes
 patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff
 
 # 3. build only the fbdev module against the RX3 sysroot

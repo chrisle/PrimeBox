@@ -13,7 +13,7 @@ bookkeeping, and `rbp` crashes (sometimes rebooting the device).
 
 | File | What |
 |---|---|
-| `directfb-full.diff` | all PrimeBox modifications against DirectFB 1.4.16 |
+| `directfb-full.diff` | all DualBoot Engine Prime4 modifications against DirectFB 1.4.16 |
 
 There are **no upstream DirectFB source files in this repository**. The diff is
 the only third-party-derived artefact; DirectFB is LGPL-2.1 and the diff (and
@@ -27,7 +27,7 @@ patch -p1 < /path/to/PrimeBox/tools/build-directfb/directfb-full.diff
 ```
 
 The diff contains the usual patch context lines from DirectFB plus the
-PrimeBox changes, including debug instrumentation (`/tmp/dfbdig*.log` writes)
+DualBoot Engine Prime4 changes, including debug instrumentation (`/tmp/dfbdig*.log` writes)
 that you may strip for production.
 
 ## What the patch changes
@@ -125,4 +125,4 @@ and run with `DFB_ROTATE=left`.
   `fopen("/tmp/dfbdig*.log", …)` blocks). It is harmless but noisy; delete
   those blocks for a production build. They are not required for the fix.
 * The rotation direction is read from `DFB_ROTATE` (`left`/`right`/`180`) in
-  `system_initialize`. PrimeBox uses `DFB_ROTATE=left`.
+  `system_initialize`. DualBoot Engine Prime4 uses `DFB_ROTATE=left`.

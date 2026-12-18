@@ -1,14 +1,14 @@
-# 13 — Instalacja PrimeBox na Denon Prime 4 z EngineX-OS Dual OS Switch (PL)
+# 13 — Instalacja DualBoot Engine Prime4 na Denon Prime 4 z EngineX-OS Dual Boot Switch 1.1.0 (PL)
 
 Ten poradnik jest przeznaczony dla **Denon Prime 4 (1st Gen, `JC11`)**, na którym masz już zainstalowane:
 1. Firmware **EngineX-OS `test-482-prime4`** (`PRIME4-5.4.0.3-EngineX-OS-Denon-PRIME-4-JC11-Update.img`),
-2. Włączonego moda **`dual-os-switch-1.0.0.tar.gz`** w Web Console (`http://<IP_KONSOLI>:8080`).
+2. Włączonego moda **`dual-os-switch-1.1.0.tar.gz`** w Web Console (`http://<IP_KONSOLI>:8080`) — obsługuje wybór **EngineX OS / XDJ-RX3 / XDJ-XZ**.
 
 ---
 
 ## Ważna informacja o plikach binarnych przed startem
 
-W katalogu `deploy/prime4-enginex/` w tym repozytorium znajduje się już **gotowa struktura docelowa i wszystkie skrypty** wymagane przez `dual-os-switch` (`rkb/launch.sh`, `stop.sh`, `meta.json`, `profile`, `assets/fix-dev.sh`, `assets/usb-watch.sh`, `install-on-deck.sh`).
+W katalogu `deploy/prime4-enginex/` w tym repozytorium znajduje się już **gotowa struktura docelowa i wszystkie skrypty** wymagane przez `dual-os-switch` (`rkb/launch.sh`, `stop.sh`, `meta.json`, `profile`, `assets/fix-dev.sh`, `assets/usb-watch.sh`, `install-on-deck.sh`). `rkb/meta.json` zgłasza dwa modele (`XDJ-RX3` → `rx3`, `XDJ-XZ` → `xz`), więc wtyczka 1.1.0 pokaże oba wybory.
 
 Ze względów licencyjnych (`NOTICE.md`) oraz technicznych (środowisko chmurowe działa na `x86_64`, bez kompilatora skrośnego ARM32 soft-float i bez Twojego pliku firmware Pioneer) **nie możemy** zapakować w repozytorium:
 * zastrzeżonych plików **Pioneer/AlphaTheta XDJ-RX3 v1.20** (`rbp-audio`, `/data/rbx3-run/`),
@@ -40,8 +40,9 @@ Zaloguj się przez SSH na swój **Ubuntu VPS jako `root`**. W katalogu projektu 
 *(Jeśli chcesz najpierw zainstalować same zależności lub przekazać własny `keys/aes256.key`, uruchom wcześniej `sudo ./scripts/build-enginex-prime4.sh --install-deps` lub umieść klucz w `keys/aes256.key`.)*
 
 Po zakończeniu skryptu w katalogu `deploy/prime4-enginex/` czekają dokładnie **2 gotowe archiwa do pobrania na swój komputer** (np. przez `scp`, WinSCP lub FileZilla):
-* `deploy/prime4-enginex/prime4-enginex-rkb.tar.gz` (skrypty Dual OS Switch + skompilowane `*.so` + `rbp-audio` + `libdirectfb_fbdev-rot16.so`),
-* `deploy/prime4-enginex/rbx3-run.tar.gz` (gotowy chroot `/data/rbx3-run/` z `gui/` i `pdj/`).
+* `deploy/prime4-enginex/prime4-enginex-rkb.tar.gz` (skrypty Dual Boot Switch + skompilowane `*.so` + `rbp-audio`/`rbp-audio-rx3`/`rbp-audio-xz` + `libdirectfb_fbdev-rot16.so`),
+* `deploy/prime4-enginex/rbx3-run.tar.gz` (gotowy chroot `/data/rbx3-run/` z `gui/` i `pdj/` — model XDJ-RX3),
+* `deploy/prime4-enginex/xz-run.tar.gz` (gotowy chroot `/data/xz-run/` — model XDJ-XZ; opcjonalny, wymagany tylko jeśli wybierasz XDJ-XZ).
 
 ---
 
@@ -52,7 +53,8 @@ Na partycji `/data` konsoli Prime 4 muszą znaleźć się **dwa katalogi**:
 | Folder docelowy na Prime 4 | Źródło | Wymagane reguły (`dual-os-switch`) |
 |---|---|---|
 | `/data/enginex/rkb/` | zawartość `prime4-enginex-rkb.tar.gz` | właściciel `0:0`, **zwykłe pliki (zero symlinków)**, `launch.sh` i `stop.sh` = `0755`, `meta.json` i `profile` = `0644` |
-| `/data/rbx3-run/` | zawartość `rbx3-run.tar.gz` | zawiera `/lib/ld-linux.so.3`, `/usr/bin/edb_streamd`, `/usr/lib/directfb-1.4-6/`, `/root/gui/`, `/root/pdj/` |
+| `/data/rbx3-run/` | zawartość `rbx3-run.tar.gz` | model **XDJ-RX3**; zawiera `/lib/ld-linux.so.3`, `/usr/bin/edb_streamd`, `/usr/lib/directfb-1.4-6/`, `/root/gui/`, `/root/pdj/` |
+| `/data/xz-run/` | zawartość `xz-run.tar.gz` | model **XDJ-XZ**; wymagany tylko dla wyboru XDJ-XZ, analogiczna struktura |
 
 ### Wariant A — Wgranie przez sieć (SSH / SCP) z komputera w LAN
 
@@ -83,18 +85,19 @@ Na partycji `/data` konsoli Prime 4 muszą znaleźć się **dwa katalogi**:
    enginex-rkb-switch validate
    ```
 
-Poprawny wynik `enginex-rkb-switch validate` oznacza, że **Dual OS Switch** widzi poprawny runtime PrimeBox.
+Poprawny wynik `enginex-rkb-switch validate` oznacza, że **Dual Boot Switch 1.1.0** widzi poprawny runtime DualBoot Engine Prime4.
 
 ---
 
-## Krok 4 — Uruchomienie PrimeBox i powrót do Engine OS
+## Krok 4 — Uruchomienie DualBoot Engine Prime4 i powrót do Engine OS
 
-1. **Start na konsoli**: otwórz **Control Center** na ekranie Prime 4 i naciśnij kafelek **Dual OS** (lub w przeglądarce `http://<IP_KONSOLI>:8080` w karcie System kliknij przełącznik przy **PrimeBox (Prime 4)**).
-2. **Podgląd logów (opcjonalnie przez SSH)**:
+1. **Wybór modelu i start**: otwórz **Control Center** na ekranie Prime 4 i naciśnij kafelek **Dual Boot** — pojawi się menu **EngineX / XDJ-RX3 / XDJ-XZ**. Wybierz model i potwierdź; wtyczka zapisze wybór w `/run/enginex/rkb-model`, a `launch.sh` uruchomi odpowiedni chroot (`/data/rbx3-run` dla RX3, `/data/xz-run` dla XZ). W Web Console (`http://<IP_KONSOLI>:8080`, karta System) dostępny jest ten sam wybór oraz **Return to Engine OS**.
+2. **Bootowanie z zapamiętanym modelem**: w panelu Mod Hub ustaw **Boot alternate** i wskaż model — po restarcie konsola uruchomi ten model (jeśli runtime nadal go oferuje).
+3. **Podgląd logów (opcjonalnie przez SSH)**:
    * `/data/rbp-p.log` — główny log `rbp`
    * `/tmp/knobshim.log` — mapowanie MIDI i wyświetlacze FX OLED
    * `/tmp/audioshim.log` — karta XMOS `PRIME 4 Audio`
    * `/data/usbwatch.log` — wykrywanie pendrive'ów/SD/SATA
-3. **Bezpieczny powrót do EngineX OS**:
-   * W Web Console `http://<IP_KONSOLI>:8080` kliknij **Return to Engine OS** (działa przez sieć również wtedy, gdy na ekranie konsoli działa PrimeBox).
+4. **Bezpieczny powrót do EngineX OS**:
+   * W Web Console `http://<IP_KONSOLI>:8080` kliknij **Return to Engine OS** (działa przez sieć również wtedy, gdy na ekranie konsoli działa DualBoot Engine Prime4).
    * W razie problemu zwykły restart zasilania konsoli zawsze wraca do EngineX OS (chyba że jawnie włączyłeś opcję `Boot alternate`).

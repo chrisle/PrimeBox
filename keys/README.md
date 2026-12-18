@@ -1,6 +1,6 @@
 # keys/ — supply your own key
 
-PrimeBox **does not ship the firmware decryption key**. You must obtain it
+DualBoot Engine Prime4 **does not ship the firmware decryption key**. You must obtain it
 yourself and place it here as:
 
 ```

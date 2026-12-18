@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-rbp_patch.py - apply the PrimeBox interoperability patches to a stock
+rbp_patch.py - apply the DualBoot Engine Prime4 interoperability patches to a stock
 XDJ-RX3 (v1.20) or XDJ-XZ (v1.26) `rbp` binary.
 
-PrimeBox does NOT ship Pioneer/AlphaTheta binaries. You must extract
+DualBoot Engine Prime4 does NOT ship Pioneer/AlphaTheta binaries. You must extract
 `pdj/rbp` from your own legally obtained XDJ-RX3 / XDJ-XZ firmware (see
 docs/01-firmware-extraction.md) and run this script against it.
 
 The tables below are the *complete* set of instruction-level changes that
-turn stock `rbp` binaries into the "rbp-audio" builds used by PrimeBox
+turn stock `rbp` binaries into the "rbp-audio" builds used by DualBoot Engine Prime4
 (display, touch, controls, USB and audio all working).
 
 Usage:

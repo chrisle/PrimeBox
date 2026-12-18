@@ -1,8 +1,8 @@
-# PrimeBox
+# DualBoot Engine Prime4 - EngineX / XDJ-RX3 / XDJ-XZ
 
 **Run the Pioneer DJ XDJ-RX3 *rekordbox* standalone player on a Denon DJ Prime GO (`JP11`) or Denon DJ Prime 4 1st Gen (`JC11`).**
 
-PrimeBox documents and reproduces how the ARM32 `rekordbox` player application
+DualBoot Engine Prime4 documents and reproduces how the ARM32 `rekordbox` player application
 (`rbp`) extracted from **XDJ-RX3 firmware v1.20** is made to run, natively and
 fully usable, on **Denon DJ Prime GO / Prime 4** (Rockchip RK3288) hardware that
 ships with Denon's Engine OS.
@@ -11,7 +11,7 @@ Everything works: the touchscreen, all buttons / knobs / faders / jog wheels,
 FX OLEDs (Prime 4), external USB / SD rekordbox libraries, scrolling waveforms,
 and real multi-channel audio out of the master and headphone outputs.
 
-> PrimeBox is an **interoperability / preservation** project. It contains **no
+> DualBoot Engine Prime4 is an **interoperability / preservation** project. It contains **no
 > Pioneer/AlphaTheta firmware, no `rbp` binary, no Denon software and no
 > rekordbox content.** You supply your own firmware; the tooling in this repo
 > extracts and patches it. See [NOTICE.md](NOTICE.md).
@@ -31,6 +31,7 @@ and real multi-channel audio out of the master and headphone outputs.
 | Beat FX + Sound Color FX | ✅ Working | [docs/08](docs/08-effects.md) |
 | Boot launcher integration | ✅ Working | [docs/09](docs/09-runtime-launcher.md) |
 | Denon Prime 4 (1st Gen, `JC11`) & Ubuntu build script | ✅ Added | [docs/12](docs/12-prime4.md) |
+| EngineX Dual Boot Switch mod 1.1.0 (EngineX / XDJ-RX3 / XDJ-XZ choice) | ✅ Added | [docs/13](docs/13-install-prime4-enginex.md) |
 
 The authoritative "how it works" is the documentation in [`docs/`](docs/).
 It describes the one working design — not the dead ends along the way.
@@ -81,10 +82,24 @@ ssh root@YOUR_PRIME4 'sh /data/start-rb.sh'
 
 ---
 
+## Dual Boot Switch 1.1.0 (EngineX choices)
+
+On EngineX OS the bundled mod `dual-os-switch-1.1.0.tar.gz` adds a **Dual Boot**
+tile to Control Center, a row in the Web Console and an optional boot prompt.
+Each surface offers **EngineX OS**, **XDJ-RX3** and **XDJ-XZ**; the choice is
+written to `/run/enginex/rkb-model` and `launch.sh` boots that player mode
+(`PRIMEBOX_MODEL=auto`). Rebuild the archive with:
+
+```bash
+./scripts/build-dual-os-switch.sh    # -> dual-os-switch-1.1.0.tar.gz
+```
+
+---
+
 ## Repository layout
 
 ```
-PrimeBox/
+DualBoot Engine Prime4/
 ├── README.md                 you are here
 ├── TUTORIAL.md               step-by-step setup & first run
 ├── NOTICE.md                 copyright / legal notes
@@ -105,7 +120,7 @@ PrimeBox/
 
 ## What is *not* in this repo
 
-To stay clean, PrimeBox deliberately excludes:
+To stay clean, DualBoot Engine Prime4 deliberately excludes:
 
 * any `.UPD`, `.iso`, firmware image or `rbp` executable,
 * Denon / Engine OS files,

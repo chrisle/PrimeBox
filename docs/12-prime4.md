@@ -1,6 +1,6 @@
 # 12 — Denon Prime 4 (JC11) support
 
-PrimeBox supports **Denon DJ Prime 4 (1st generation, codename `JC11`)** alongside Denon Prime GO (`JP11`) using automatic runtime hardware detection via `/sys/firmware/devicetree/base/inmusic,product-code` (or the `PRIMEBOX_DEVICE=JC11` override).
+DualBoot Engine Prime4 supports **Denon DJ Prime 4 (1st generation, codename `JC11`)** alongside Denon Prime GO (`JP11`) using automatic runtime hardware detection via `/sys/firmware/devicetree/base/inmusic,product-code` (or the `PRIMEBOX_DEVICE=JC11` override).
 
 ## 1. Hardware comparison: Prime GO (`JP11`) vs Prime 4 (`JC11`)
 
@@ -67,9 +67,9 @@ Then run in a standard or isolated environment (no root needed):
 
 Optional flags: `--rx3=/path/to/XDJRX3-rootfs`, `--upd=/path/to/XDJ-RX3.UPD`, `--directfb-src=/path/to/DirectFB`, `--check`. Output is packaged into `deploy/prime4/`.
 
-## 5. EngineX OS `test-482-prime4` & `dual-os-switch-1.0.0`
+## 5. EngineX OS `test-482-prime4` & `dual-os-switch-1.1.0`
 
-PrimeBox includes a dedicated builder compatible with EngineX OS [`test-482-prime4`](https://github.com/Cd1s/EngineX-OS/releases/tag/test-482-prime4) (`PRIME4-5.4.0.3-EngineX-OS-Denon-PRIME-4-JC11-Update.img` + `dual-os-switch-1.0.0.tar.gz`):
+DualBoot Engine Prime4 includes a dedicated builder compatible with EngineX OS [`test-482-prime4`](https://github.com/Cd1s/EngineX-OS/releases/tag/test-482-prime4) (`PRIME4-5.4.0.3-EngineX-OS-Denon-PRIME-4-JC11-Update.img` + `dual-os-switch-1.1.0.tar.gz`):
 
 ```bash
 # 1. One-time root setup (optional --fetch-enginex downloads & SHA256-verifies EngineX .img & mod):
@@ -83,7 +83,7 @@ This produces `deploy/prime4-enginex/` with the exact `/data/enginex/rkb/` runti
 
 * `launch.sh` (`0755`, root-owned, non-symlink regular file) — stays in the foreground, respects `ENGINEX_RKB_MANAGED=1`, leaves `stream-sync.service` active so Web Console `:8080` **Return to Engine OS** remains available, and handles `SIGTERM` cleanly.
 * `stop.sh` (`0755`, root-owned, non-symlink regular file) — graceful <8s shutdown hook restoring `edisksd.service`.
-* `meta.json` (`0644`, `{"target": "primebox", "name": "PrimeBox (Prime 4)"}`) & `profile` (`0644`, systemd `EnvironmentFile`).
+* `meta.json` (`0644`, `{"target": "primebox", "name": "DualBoot Engine Prime4", "models": [{"id":"rx3","name":"XDJ-RX3"},{"id":"xz","name":"XDJ-XZ"}]}`) & `profile` (`0644`, systemd `EnvironmentFile`). The optional `models` list is what makes 1.1.0 offer **EngineX / XDJ-RX3 / XDJ-XZ**; the chosen id is handed to `launch.sh` as `/run/enginex/rkb-model`.
 * `prime4-enginex-rkb.tar.gz` — reproducible root-owned tarball ready to unpack into `/data/enginex/rkb/`.
 
 Pełny poradnik wdrożenia na konsolę krok po kroku (PL): [`13-install-prime4-enginex.md`](13-install-prime4-enginex.md).

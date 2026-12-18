@@ -2,7 +2,7 @@
 
 Everything starts with the XDJ-RX3 firmware update file. This document explains
 the container format, the decryption key, and how to get from the official
-`.zip` to the files PrimeBox needs (`rbp`, libs, fonts, `edb_streamd`).
+`.zip` to the files DualBoot Engine Prime4 needs (`rbp`, libs, fonts, `edb_streamd`).
 
 ## 1. Get the firmware
 
@@ -15,13 +15,13 @@ https://downloads.support.alphatheta.com/firmwares/all-in-one-dj-systems/XDJ-RX3
 Use [`tools/get-firmware.sh`](../tools/get-firmware.sh) or download manually.
 Unzip to get `XDJ-RX3_v120/XDJ-RX3.UPD` (**69,171,216 bytes**, v1.20).
 
-> PrimeBox is developed against **v1.20**. Other versions may work but the
+> DualBoot Engine Prime4 is developed against **v1.20**. Other versions may work but the
 > patch addresses in `tools/patch-rbp/` are specific to the v1.20 binary
 > (md5 `4f2efcfc0c9e3f539289f863acfddcc6`).
 
 ## 2. The key
 
-PrimeBox does **not** ship the key. [`tools/get-firmware.sh`](../tools/get-firmware.sh)
+DualBoot Engine Prime4 does **not** ship the key. [`tools/get-firmware.sh`](../tools/get-firmware.sh)
 (e.g. `./tools/get-firmware.sh extracted/`) automatically downloads AlphaTheta's
 official XDJ-RX3 GPL source archives (`pioneerdj_xdj_rx3.tar.bz2.00`/`.01`),
 extracts `aes256.key`, verifies it against `XDJ-RX3.UPD`, and places it at

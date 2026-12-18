@@ -153,7 +153,7 @@ shim.
 
 `rbp` renders through DirectFB 1.4. The stock RX3 `libdirectfb_fbdev.so`
 assumes an i.MX6 fbdev (16 bpp, 1280×800) and crashes on the Rockchip DRM fb.
-PrimeBox ships a **patched fbdev module source/diff** in
+DualBoot Engine Prime4 ships a **patched fbdev module source/diff** in
 `tools/build-directfb/`; see [03 — Display](03-display.md) for the build.
 
 ## 6. Disk budget

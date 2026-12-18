@@ -1,4 +1,4 @@
-# PrimeBox tutorial — from zero to rekordbox on a Prime GO
+# DualBoot Engine Prime4 tutorial — from zero to rekordbox on a Prime GO
 
 This is the complete, working procedure. Read it once before starting.
 
@@ -46,7 +46,7 @@ WORKSTATION$ ./tools/get-firmware.sh ~/xdjrx3-fw
 
 ### A1b. Supply the firmware key
 
-PrimeBox does **not** ship the decryption key. Obtain `aes256.key` from
+DualBoot Engine Prime4 does **not** ship the decryption key. Obtain `aes256.key` from
 AlphaTheta's own GPL source distribution
 (<https://www.pioneerdj.com/en/support/open-source-code-distribution/gnu-open-source-license/>)
 and place it at `keys/aes256.key`. The path is gitignored. Full instructions:
@@ -314,7 +314,7 @@ PRIMEGO# sh /data/start-rb.sh
 PRIMEGO# systemctl start engine.service
 ```
 
-PrimeBox touches nothing in the host rootfs; the chroot and scripts live
+DualBoot Engine Prime4 touches nothing in the host rootfs; the chroot and scripts live
 entirely under `/data`. A normal reboot returns to Engine OS.
 
 ### Uninstall

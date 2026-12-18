@@ -1,7 +1,7 @@
 # scripts/shims
 
 `LD_PRELOAD` libraries (and two static test helpers) that adapt the Prime GO's
-hardware to what the XDJ-RX3 `rbp` binary expects. All are original PrimeBox
+hardware to what the XDJ-RX3 `rbp` binary expects. All are original DualBoot Engine Prime4
 code (MIT). None of them contain Pioneer code; they only call into `rbp`'s
 exported/singleton entry points and translate hardware.
 

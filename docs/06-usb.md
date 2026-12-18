@@ -1,7 +1,7 @@
 # 06 — USB drive & rekordbox database
 
 On the XDJ-RX3 a rekordbox USB stick is mounted by udev and DeviceSQL parses
-`export.pdb` natively. PrimeBox reproduces that natively on the Prime GO's
+`export.pdb` natively. DualBoot Engine Prime4 reproduces that natively on the Prime GO's
 single rear USB-A port — no memory injection, no hardcoded labels.
 
 ## 1. Physical port

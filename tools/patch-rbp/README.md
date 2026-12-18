@@ -2,7 +2,7 @@
 
 ## `rbp_patch.py`
 
-Applies the complete set of PrimeBox interoperability patches to a stock
+Applies the complete set of DualBoot Engine Prime4 interoperability patches to a stock
 XDJ-RX3 v1.20 `rbp`.
 
 ```bash

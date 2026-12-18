@@ -1,0 +1,17 @@
+{
+  "id": "dual-os-switch",
+  "version": "1.1.0",
+  "author": "EngineX Official, @Djpd66, DualBoot Engine Prime4 contributors",
+  "category": "system",
+  "name": "Dual Boot Switch",
+  "description": "Switch between EngineX OS and a user-installed alternate runtime (/data/enginex/rkb) from Control Center, the Web Console, or an optional boot-time choice, and pick which emulated player model (XDJ-RX3 or XDJ-XZ) that runtime must boot, with contract validation and automatic fallback to EngineX. Ships no third-party firmware, binaries, or keys.",
+  "official": true,
+  "homepage": "https://enginexdj.com/#mods",
+  "license": "GPL-3.0-or-later",
+  "qmlFiles": {
+    "Panel.qml": "EngineXMods/dual-os-switch/Panel.qml",
+    "DayModeEnable.qml": "Skins/Embedded/Views/ControlCenter/Tabs/ControlCenter/Entries/DayModeEnable.qml",
+    "HardwareCheck.qml": "Skins/Embedded/Items/Hardware/Check/HardwareCheck.qml"
+  },
+  "script": "start.sh"
+}

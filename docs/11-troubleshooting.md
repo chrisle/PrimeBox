@@ -84,4 +84,4 @@ systemctl start engine.service
 ```
 
 If you ever disabled it: `systemctl enable engine.service`. Engine OS should
-boot normally again; PrimeBox does not modify the host rootfs.
+boot normally again; DualBoot Engine Prime4 does not modify the host rootfs.

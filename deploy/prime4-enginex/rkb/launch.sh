@@ -1,5 +1,6 @@
 #!/bin/sh
 # /data/enginex/rkb/launch.sh — Foreground launcher for EngineX Dual OS Switch Mod (test-482-prime4)
+# Supports unified Pioneer XDJ-XZ (v1.26) & XDJ-RX3 (v1.20) selection via PRIMEBOX_MODEL=xz|rx3|auto.
 # Contract requirements:
 #   - Regular executable file (chmod 0755), root-owned (0:0), NOT a symlink
 #   - Stays in the foreground for the session duration
@@ -9,7 +10,6 @@
 set -u
 
 RKB_DIR="${ENGINEX_RKB_DIR:-/data/enginex/rkb}"
-RBX3_RUN="${RBX3_RUN:-/data/rbx3-run}"
 DATA_DIR="/data"
 
 # Resolve asset from $RKB_DIR/assets first, falling back to /data
@@ -22,6 +22,46 @@ pick_asset() {
         echo "$DATA_DIR/$1"
     fi
 }
+
+# Target Pioneer model selection:
+#   1. explicit PRIMEBOX_MODEL=xz|rx3 wins;
+#   2. otherwise a model chosen in the Dual Boot Switch UI is read from
+#      /run/enginex/rkb-model (written by dual-os-helper 1.1.0, tmpfs);
+#   3. otherwise auto prefers XDJ-XZ if installed, else XDJ-RX3.
+PRIMEBOX_MODEL="${PRIMEBOX_MODEL:-auto}"
+MODEL_FILE="${ENGINEX_RKB_MODEL_FILE:-/run/enginex/rkb-model}"
+if [ "$PRIMEBOX_MODEL" = "auto" ] && [ -f "$MODEL_FILE" ] && [ ! -L "$MODEL_FILE" ]; then
+    REQ_MODEL=$(tr -d ' \t\r\n' < "$MODEL_FILE" 2>/dev/null || true)
+    case "$REQ_MODEL" in
+        rx3|xz) PRIMEBOX_MODEL="$REQ_MODEL" ;;
+    esac
+fi
+if [ "$PRIMEBOX_MODEL" = "auto" ]; then
+    if [ -x /data/xz-run/lib/ld-linux.so.3 ]; then
+        PRIMEBOX_MODEL="xz"
+    else
+        PRIMEBOX_MODEL="rx3"
+    fi
+fi
+export PRIMEBOX_MODEL
+
+# Test/diagnostic hook: print the resolved model and stop before touching hardware.
+if [ "${PRIMEBOX_MODEL_RESOLVE_ONLY:-0}" = "1" ]; then
+    echo "$PRIMEBOX_MODEL"
+    exit 0
+fi
+
+if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+    CHROOT_DIR="${CHROOT_DIR:-${XZ_RUN:-/data/xz-run}}"
+    RBP_BIN=$(pick_asset rbp-audio-xz)
+else
+    CHROOT_DIR="${CHROOT_DIR:-${RBX3_RUN:-/data/rbx3-run}}"
+    RBP_BIN=$(pick_asset rbp-audio-rx3)
+fi
+if [ ! -e "$RBP_BIN" ]; then
+    RBP_BIN=$(pick_asset rbp-audio)
+fi
+export CHROOT_DIR
 
 # Hardware detection (JC11 = Prime 4)
 if [ -z "${PRIMEBOX_DEVICE:-}" ] && [ -r /sys/firmware/devicetree/base/inmusic,product-code ]; then
@@ -47,9 +87,11 @@ if [ -z "${DFB_ROTATE:-}" ]; then
 fi
 export DFB_ROTATE
 export DFB_CONVERT_32="${DFB_CONVERT_32:-1}"
+export DFB_SCALE_MODE="${DFB_SCALE_MODE:-fit}"
+export AUDIOSHIM_MIX_DECKS="${AUDIOSHIM_MIX_DECKS:-auto}"
 export USBWATCH_MODE="${USBWATCH_MODE:-all}"
 
-echo "[primebox-enginex] starting launch.sh (managed=${ENGINEX_RKB_MANAGED:-0}, device=$PRIMEBOX_DEVICE, rot=$DFB_ROTATE)"
+echo "[primebox-enginex] starting launch.sh (managed=${ENGINEX_RKB_MANAGED:-0}, model=$PRIMEBOX_MODEL, device=$PRIMEBOX_DEVICE, chroot=$CHROOT_DIR, rot=$DFB_ROTATE, scale=$DFB_SCALE_MODE)"
 
 # If launched manually outside enginex-rkb.service, stop engine.service;
 # when managed by Dual OS Switch (ENGINEX_RKB_MANAGED=1), enginex-rkb.service handles engine.service
@@ -67,14 +109,13 @@ if [ "$PRIMEBOX_DEVICE" = "JC11" ]; then
     [ -w /sys/class/misc/mali0/device/dvfs ] && echo 0 > /sys/class/misc/mali0/device/dvfs 2>/dev/null || true
 fi
 
-# Kill any stale PrimeBox processes from an interrupted run
+# Kill any stale DualBoot Engine Prime4 processes from an interrupted run
 for p in $(ps w | awk '$0 ~ /[r]oot\/pdj\/[r]bp|[e]db_streamd|[u]sb-watch/ {print $1}'); do
     kill -9 "$p" 2>/dev/null || true
 done
 
 FIX_DEV=$(pick_asset fix-dev.sh)
 USB_WATCH=$(pick_asset usb-watch.sh)
-RBP_BIN=$(pick_asset rbp-audio)
 KNOB_SO=$(pick_asset knobshim2.so)
 AUDIO_SO=$(pick_asset audioshim.so)
 FB_SO=$(pick_asset fbshim-tsc.so)
@@ -87,36 +128,48 @@ for req in "$FIX_DEV" "$USB_WATCH" "$RBP_BIN" "$KNOB_SO" "$AUDIO_SO" "$FB_SO" "$
     fi
 done
 
-if [ ! -d "$RBX3_RUN/lib" ] || [ ! -x "$RBX3_RUN/lib/ld-linux.so.3" ]; then
-    echo "[primebox-enginex] ERROR: missing XDJ-RX3 soft-float chroot at $RBX3_RUN" >&2
+if [ ! -d "$CHROOT_DIR/lib" ] || [ ! -x "$CHROOT_DIR/lib/ld-linux.so.3" ]; then
+    echo "[primebox-enginex] ERROR: missing soft-float chroot for model=$PRIMEBOX_MODEL at $CHROOT_DIR" >&2
     exit 1
 fi
 
-sh "$FIX_DEV"
+sh "$FIX_DEV" "$CHROOT_DIR"
 
-cp "$RBP_BIN" "$RBX3_RUN/root/pdj/rbp"
-chmod 755 "$RBX3_RUN/root/pdj/rbp"
+cp "$RBP_BIN" "$CHROOT_DIR/root/pdj/rbp"
+chmod 755 "$CHROOT_DIR/root/pdj/rbp"
 
-cp "$KNOB_SO" "$RBX3_RUN/root/pdj/knobshim.so"
-cp "$KNOB_SO" "$RBX3_RUN/usr/lib/knobshim.so"
-chmod 755 "$RBX3_RUN/root/pdj/knobshim.so" "$RBX3_RUN/usr/lib/knobshim.so"
+cp "$KNOB_SO" "$CHROOT_DIR/root/pdj/knobshim.so"
+cp "$KNOB_SO" "$CHROOT_DIR/usr/lib/knobshim.so"
+chmod 755 "$CHROOT_DIR/root/pdj/knobshim.so" "$CHROOT_DIR/usr/lib/knobshim.so"
 
-cp "$AUDIO_SO" "$RBX3_RUN/root/pdj/audioshim.so"
-cp "$AUDIO_SO" "$RBX3_RUN/usr/lib/audioshim.so"
-chmod 755 "$RBX3_RUN/root/pdj/audioshim.so" "$RBX3_RUN/usr/lib/audioshim.so"
+cp "$AUDIO_SO" "$CHROOT_DIR/root/pdj/audioshim.so"
+cp "$AUDIO_SO" "$CHROOT_DIR/usr/lib/audioshim.so"
+chmod 755 "$CHROOT_DIR/root/pdj/audioshim.so" "$CHROOT_DIR/usr/lib/audioshim.so"
 
-cp "$FB_SO" "$RBX3_RUN/root/pdj/fbshim.so"
-cp "$FB_SO" "$RBX3_RUN/usr/lib/fbshim.so"
-chmod 755 "$RBX3_RUN/root/pdj/fbshim.so" "$RBX3_RUN/usr/lib/fbshim.so"
+cp "$FB_SO" "$CHROOT_DIR/root/pdj/fbshim.so"
+cp "$FB_SO" "$CHROOT_DIR/usr/lib/fbshim.so"
+chmod 755 "$CHROOT_DIR/root/pdj/fbshim.so" "$CHROOT_DIR/usr/lib/fbshim.so"
 
-cp "$DFB_SO" "$RBX3_RUN/usr/lib/directfb-1.4-6/systems/libdirectfb_fbdev.so"
-chmod 755 "$RBX3_RUN/usr/lib/directfb-1.4-6/systems/libdirectfb_fbdev.so"
+DFB_SYS_DIR=""
+for d in "$CHROOT_DIR"/usr/lib/directfb-1.4-*/systems; do
+    [ -d "$d" ] && DFB_SYS_DIR="$d" && break
+done
+if [ -z "$DFB_SYS_DIR" ]; then
+    if [ "$PRIMEBOX_MODEL" = "xz" ]; then
+        DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-0/systems"
+    else
+        DFB_SYS_DIR="$CHROOT_DIR/usr/lib/directfb-1.4-6/systems"
+    fi
+    mkdir -p "$DFB_SYS_DIR"
+fi
+cp "$DFB_SO" "$DFB_SYS_DIR/libdirectfb_fbdev.so"
+chmod 755 "$DFB_SYS_DIR/libdirectfb_fbdev.so"
 
-rm -f /tmp/guard_LocalDBServer /tmp/req_LocalDBServer /tmp/knobshim.log /tmp/audioshim.log /tmp/dfbdig*.log /tmp/rot_surface.dump
+rm -f /tmp/guard_LocalDBServer /tmp/req_LocalDBServer /tmp/knobshim.log /tmp/audioshim.log /tmp/fbshim-tsc.log /tmp/dfbdig*.log /tmp/rot_surface.dump
 rm -f /data/rbp-p.log /data/edb_d.log
 
 export EDB_BIN=/usr/bin
-chroot "$RBX3_RUN" /lib/ld-linux.so.3 /usr/bin/edb_streamd >/data/edb_d.log 2>&1 &
+chroot "$CHROOT_DIR" /lib/ld-linux.so.3 /usr/bin/edb_streamd >/data/edb_d.log 2>&1 &
 EDB_PID=$!
 sleep 1
 
@@ -145,7 +198,7 @@ cleanup() {
     for p in $(ps w | awk '$0 ~ /[r]oot\/pdj\/[r]bp|[e]db_streamd/ {print $1}'); do
         kill -9 "$p" 2>/dev/null || true
     done
-    mountpoint -q "$RBX3_RUN/media/usb1/sda1" && umount -l "$RBX3_RUN/media/usb1/sda1" 2>/dev/null || true
+    mountpoint -q "$CHROOT_DIR/media/usb1/sda1" && umount -l "$CHROOT_DIR/media/usb1/sda1" 2>/dev/null || true
     mountpoint -q /media/usb1/sda1 && umount -l /media/usb1/sda1 2>/dev/null || true
     systemctl start edisksd.service 2>/dev/null || true
 }
@@ -153,15 +206,33 @@ cleanup() {
 trap 'cleanup; exit 0' TERM INT
 trap 'cleanup' EXIT
 
-chroot "$RBX3_RUN" env \
+# Ethernet (eth0): preserve EngineX Web Console :8080 / DHCP / Internet IP when configured (-a),
+# or allow Pioneer AutoIP when PRIMEBOX_AUTOIP=1 or eth0 has no IPv4 address.
+RBP_NET_FLAG="-a"
+case "${PRIMEBOX_AUTOIP:-auto}" in
+    1|yes|true) RBP_NET_FLAG="" ;;
+    0|no|false) RBP_NET_FLAG="-a" ;;
+    *)
+        if ! ip -4 addr show dev eth0 2>/dev/null | grep -q 'inet ' && \
+           ! ifconfig eth0 2>/dev/null | grep -q 'inet '; then
+            RBP_NET_FLAG=""
+        fi
+        ;;
+esac
+
+chroot "$CHROOT_DIR" env \
+    PRIMEBOX_MODEL="$PRIMEBOX_MODEL" \
     PRIMEBOX_DEVICE="$PRIMEBOX_DEVICE" \
     DFB_ROTATE="$DFB_ROTATE" \
     DFB_CONVERT_32="$DFB_CONVERT_32" \
+    DFB_SCALE_MODE="$DFB_SCALE_MODE" \
+    AUDIOSHIM_MIX_DECKS="$AUDIOSHIM_MIX_DECKS" \
     JOG_PPR="${JOG_PPR:-512}" \
     JOG_VERBOSE="${JOG_VERBOSE:-0}" \
     TEMPO_VERBOSE="${TEMPO_VERBOSE:-0}" \
+    TOUCH_VERBOSE="${TOUCH_VERBOSE:-0}" \
     LD_PRELOAD=/usr/lib/fbshim.so:/usr/lib/audioshim.so:/usr/lib/knobshim.so \
-    /lib/ld-linux.so.3 /root/pdj/rbp -a </dev/null >/data/rbp-p.log 2>&1 &
+    /lib/ld-linux.so.3 /root/pdj/rbp $RBP_NET_FLAG </dev/null >/data/rbp-p.log 2>&1 &
 RBP_PID=$!
 
 # Wait briefly for udev_usb1 FIFO to open, then start usb-watch

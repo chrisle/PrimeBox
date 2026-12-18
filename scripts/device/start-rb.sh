@@ -59,7 +59,7 @@ export DFB_CONVERT_32="${DFB_CONVERT_32:-1}"
 export DFB_SCALE_MODE="${DFB_SCALE_MODE:-fit}"
 export AUDIOSHIM_MIX_DECKS="${AUDIOSHIM_MIX_DECKS:-auto}"
 
-echo "PrimeBox launcher: model=$PRIMEBOX_MODEL device=$PRIMEBOX_DEVICE chroot=$CHROOT_DIR rot=$DFB_ROTATE scale=$DFB_SCALE_MODE"
+echo "DualBoot Engine Prime4 launcher: model=$PRIMEBOX_MODEL device=$PRIMEBOX_DEVICE chroot=$CHROOT_DIR rot=$DFB_ROTATE scale=$DFB_SCALE_MODE"
 
 # 1. Stop Engine OS service and disk daemon (mandatory — releases audio, USB, controls)
 systemctl stop engine.service edisksd.service 2>/dev/null

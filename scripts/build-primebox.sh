@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# build-primebox.sh — Single-command Ubuntu builder for PrimeBox (Prime 4 / GO)
+# build-primebox.sh — Single-command Ubuntu builder for DualBoot Engine Prime4 (Prime 4 / GO)
 #
 # Typical workflow:
 #   1) One-time root setup (installs ONLY missing Ubuntu packages + caches offline

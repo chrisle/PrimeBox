@@ -93,7 +93,7 @@ The ILI2117 reports Type-B multitouch. The reader accepts all common encodings:
 
 `rbp` reads `settings/TouchCalib_User.dat` (falling back to
 `TouchCalib_Factory.dat`). The shim's transform assumes an **identity**
-calibration, so PrimeBox installs:
+calibration, so DualBoot Engine Prime4 installs:
 
 ```
 0

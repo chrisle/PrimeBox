@@ -1,6 +1,6 @@
-# PrimeBox documentation
+# DualBoot Engine Prime4 documentation
 
-These documents describe the **working** design of PrimeBox: how the
+These documents describe the **working** design of DualBoot Engine Prime4: how the
 XDJ-RX3 `rekordbox` player (`rbp`) is extracted and made to run on a Denon
 Prime GO. They are the authoritative reference and describe only what shipped
 and works — not exploratory dead ends.

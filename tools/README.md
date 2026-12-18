@@ -5,7 +5,7 @@ Workstation-side tooling. Nothing here runs on the Prime GO.
 | Tool | Language | Purpose |
 |---|---|---|
 | [`rx3dec/`](rx3dec/) | Rust | decrypt XDJ-RX3 `.UPD` → ISO 9660 image |
-| [`patch-rbp/`](patch-rbp/) | Python | apply PrimeBox interoperability patches to `rbp` |
+| [`patch-rbp/`](patch-rbp/) | Python | apply DualBoot Engine Prime4 interoperability patches to `rbp` |
 | [`build-directfb/`](build-directfb/) | C / patch | patched DirectFB 1.4 fbdev module for the Rockchip fb |
 | [`get-firmware.sh`](get-firmware.sh) | shell | download XDJ-RX3 v1.20 firmware + extract `keys/aes256.key` from AlphaTheta GPL archives |
 

@@ -162,7 +162,7 @@ export function App() {
             </div>
             <div>
               <h1 className="text-lg font-semibold tracking-tight text-white">
-                PrimeBox Workbench
+                DualBoot Engine Prime4 Workbench
               </h1>
               <p className="text-xs text-zinc-400">
                 XDJ-XZ (v1.26) &amp; XDJ-RX3 (v1.20) ARM32 soft-float runtime for EngineX Prime 4
@@ -237,7 +237,7 @@ export function App() {
                       <th className="py-2 pr-4">Subsystem</th>
                       <th className="py-2 pr-4">XDJ-RX3 (Source)</th>
                       <th className="py-2 pr-4">Target Hardware</th>
-                      <th className="py-2">PrimeBox Shim / Solution</th>
+                      <th className="py-2">DualBoot Shim / Solution</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/70">
@@ -276,10 +276,10 @@ export function App() {
   ? `# 1. One-time root setup (checks existing tools, installs only missing packages, caches offline deps):
 sudo ./scripts/build-enginex-prime4.sh --install-deps --fetch-enginex
 
-# 2. Isolated / non-root build for EngineX test-482-prime4 + dual-os-switch-1.0.0:
+# 2. Isolated / non-root build for EngineX test-482-prime4 + dual-os-switch-1.1.0:
 ./scripts/build-enginex-prime4.sh
 
-# Or standalone PrimeBox Prime 4 build without Dual OS Switch packaging:
+# Or standalone DualBoot Engine Prime4 Prime 4 build without Dual OS Switch packaging:
 ./scripts/build-primebox.sh --target=prime4`
   : `# 1. One-time root setup (checks existing tools, installs only missing packages, caches offline deps):
 sudo ./scripts/build-primebox.sh --install-deps

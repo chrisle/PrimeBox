@@ -52,7 +52,7 @@ on reboot.
 ## 3. Denon boot launcher
 
 The Prime GO has a custom launcher (`/data/launcher`, driven by
-`soundswitch.service`) that reads `/data/launcher.conf`. Add PrimeBox at the
+`soundswitch.service`) that reads `/data/launcher.conf`. Add DualBoot Engine Prime4 at the
 top:
 
 ```

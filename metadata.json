@@ -1,5 +1,5 @@
 {
-  "name": "PrimeBox Workbench",
-  "description": "XDJ-RX3 rekordbox runtime (ARM32 soft-float) interoperability tooling for Denon Prime 4 (JC11) and Prime GO (JP11)",
+  "name": "DualBoot Engine Prime4 Workbench",
+  "description": "DualBoot Engine Prime4 - EngineX / XDJ-RX3 / XDJ-XZ: rekordbox runtime (ARM32 soft-float) interoperability tooling for Denon Prime 4 (JC11) and Prime GO (JP11)",
   "requestFramePermissions": []
 }
