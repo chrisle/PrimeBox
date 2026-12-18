@@ -56,8 +56,10 @@
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 #include <stdarg.h>
 #include <sound/asequencer.h>
+#include "primebox_mixer.h"
 
 /* ---- real syscalls (bypass libc interposition) ---- */
 static int real_open(const char *p, int flags)
@@ -101,7 +103,249 @@ static int is_rbp_process(void)
      return strstr(cmd, "rbp") != NULL;
 }
 
-#define UI_OBJ_MGR_GLOBAL 0x2685f2cUL
+enum target_model {
+     MODEL_RX3 = 0,
+     MODEL_XZ  = 1
+};
+
+static enum target_model g_model = MODEL_RX3;
+
+struct model_keys {
+     unsigned long ui_obj_mgr_global;
+     int ch_global;       /* 1 on RX3, 0 on XZ */
+     int ch_browse_side;  /* 1 on both (Left selector/back/source) */
+     int bfx_ch_master;   /* 5 on RX3, 6 on XZ */
+     int k_selector;
+     int k_browse;
+     int k_source;
+     int k_usb1;
+     int k_usb2;
+     int k_link;
+     int k_rekordbox;
+     int k_taglist;
+     int k_menu;
+     int k_info;
+     int k_back;
+     int k_deckselect;
+     int k_load;
+     int k_play;
+     int k_cue;
+     int k_shift;
+     int k_sync;
+     int k_vinyl;
+     int k_jog_touch;
+     int k_jog_rot;
+     int k_tempo_range;
+     int k_mt;
+     int k_tempo_slider;
+     int k_aloop;
+     int k_hotcue;
+     int k_sliploop;
+     int k_beatjump;
+     int k_pad1;
+     int k_loopin;
+     int k_loopout;
+     int k_reloop;
+     int k_rev;
+     int k_slip;
+     int k_master;
+     int k_mastercue;
+     int k_trim;
+     int k_eqh;
+     int k_eqm;
+     int k_eql;
+     int k_fader;
+     int k_xfader;
+     int k_hpmix;
+     int k_hplevel;
+     int k_color;
+     int k_filter;
+     int k_dubecho;
+     int k_sweep;
+     int k_noise;
+     int k_space;
+     int k_crush;
+     int k_bfxtype;
+     int k_bfxch;
+     int k_bfx;
+     int k_time;
+     int k_depth;
+     int k_beatprev;
+     int k_beatnext;
+     int k_tap;
+     int k_effectquant;
+     int k_mic;
+     int k_callfwd;
+     int k_callrev;
+     int k_trfwd;
+     int k_trrev;
+     int k_deckquant;
+     int k_tagtrack;
+};
+
+static const struct model_keys k_keys_rx3 = {
+     .ui_obj_mgr_global = 0x2685f2cUL,
+     .ch_global         = 1,
+     .ch_browse_side    = 1,
+     .bfx_ch_master     = 5,
+     .k_selector        = 0x420c,
+     .k_browse          = 0x0202,
+     .k_source          = 0x0201,
+     .k_usb1            = 0x0209,
+     .k_usb2            = 0x020a,
+     .k_link            = 0x0207,
+     .k_rekordbox       = 0x0208,
+     .k_taglist         = 0x0203,
+     .k_menu            = 0x0206,
+     .k_info            = 0x020b,
+     .k_back            = 0x420d,
+     .k_deckselect      = 0,
+     .k_load            = 0x4311,
+     .k_play            = 0x4101,
+     .k_cue             = 0x4102,
+     .k_shift           = 0x4103,
+     .k_sync            = 0x4112,
+     .k_vinyl           = 0x4104,
+     .k_jog_touch       = 0x4306,
+     .k_jog_rot         = 0x4305,
+     .k_tempo_range     = 0x4107,
+     .k_mt              = 0x4108,
+     .k_tempo_slider    = 0x4109,
+     .k_aloop           = 0x4114,
+     .k_hotcue          = 0x4113,
+     .k_sliploop        = 0x4115,
+     .k_beatjump        = 0x4116,
+     .k_pad1            = 0x4117,
+     .k_loopin          = 0x410c,
+     .k_loopout         = 0x410d,
+     .k_reloop          = 0x410e,
+     .k_rev             = 0x410f,
+     .k_slip            = 0x4110,
+     .k_master          = 0x4111,
+     .k_mastercue       = 0x4407,
+     .k_trim            = 0x5019,
+     .k_eqh             = 0x501a,
+     .k_eqm             = 0x501b,
+     .k_eql             = 0x501c,
+     .k_fader           = 0x501e,
+     .k_xfader          = 0x6017,
+     .k_hpmix           = 0x4405,
+     .k_hplevel         = 0x4406,
+     .k_color           = 0x509d,
+     .k_filter          = 0x50a6,
+     .k_dubecho         = 0x50a2,
+     .k_sweep           = 0x50a3,
+     .k_noise           = 0x50a4,
+     .k_space           = 0x50a5,
+     .k_crush           = 0x50a1,
+     .k_bfxtype         = 0x448b,
+     .k_bfxch           = 0x448c,
+     .k_bfx             = 0x448d,
+     .k_time            = 0x448e,
+     .k_depth           = 0x448f,
+     .k_beatprev        = 0x4490,
+     .k_beatnext        = 0x4491,
+     .k_tap             = 0x4492,
+     .k_effectquant     = 0x0493,
+     .k_mic             = 0x0814,
+     .k_callfwd         = 0,
+     .k_callrev         = 0,
+     .k_trfwd           = 0,
+     .k_trrev           = 0,
+     .k_deckquant       = 0,
+     .k_tagtrack        = 0,
+};
+
+static const struct model_keys k_keys_xz = {
+     .ui_obj_mgr_global = 0x01c8a308UL,
+     .ch_global         = 0,
+     .ch_browse_side    = 1,
+     .bfx_ch_master     = 6,
+     .k_selector        = 0x4207,
+     .k_browse          = 0x0209,
+     .k_source          = 0x0201,
+     .k_usb1            = 0x0203,
+     .k_usb2            = 0x0204,
+     .k_link            = 0x0205,
+     .k_rekordbox       = 0x0202,
+     .k_taglist         = 0x020a,
+     .k_menu            = 0x020b,
+     .k_info            = 0x0206,
+     .k_back            = 0x4208,
+     .k_deckselect      = 0x4210,
+     .k_load            = 0x430f,
+     .k_play            = 0x4101,
+     .k_cue             = 0x4102,
+     .k_shift           = 0x4103,
+     .k_sync            = 0x4313,
+     .k_vinyl           = 0x4104,
+     .k_jog_touch       = 0x4306,
+     .k_jog_rot         = 0x4305,
+     .k_tempo_range     = 0x4107,
+     .k_mt              = 0x4108,
+     .k_tempo_slider    = 0x410a,
+     .k_aloop           = 0x4115,
+     .k_hotcue          = 0x4114,
+     .k_sliploop        = 0x4116,
+     .k_beatjump        = 0x4117,
+     .k_pad1            = 0x4119,
+     .k_loopin          = 0x410d,
+     .k_loopout         = 0x410e,
+     .k_reloop          = 0x410f,
+     .k_rev             = 0x4110,
+     .k_slip            = 0x4111,
+     .k_master          = 0x4312,
+     .k_mastercue       = 0x5007,
+     .k_trim            = 0x5022,
+     .k_eqh             = 0x5023,
+     .k_eqm             = 0x5024,
+     .k_eql             = 0x5025,
+     .k_fader           = 0x5027,
+     .k_xfader          = 0x6020,
+     .k_hpmix           = 0x4405,
+     .k_hplevel         = 0x4406,
+     .k_color           = 0x50a6,
+     .k_filter          = 0x50af,
+     .k_dubecho         = 0x50ab,
+     .k_sweep           = 0x50ac,
+     .k_noise           = 0x50ad,
+     .k_space           = 0x50aa,
+     .k_crush           = 0x50ae,
+     .k_bfxtype         = 0x448d,
+     .k_bfxch           = 0x448e,
+     .k_bfx             = 0x448f,
+     .k_time            = 0x4490,
+     .k_depth           = 0x4491,
+     .k_beatprev        = 0x4492,
+     .k_beatnext        = 0x4493,
+     .k_tap             = 0x4494,
+     .k_effectquant     = 0x0495,
+     .k_mic             = 0x081a,
+     .k_callfwd         = 0x4324,
+     .k_callrev         = 0x4325,
+     .k_trfwd           = 0x4212,
+     .k_trrev           = 0x4213,
+     .k_deckquant       = 0x430c,
+     .k_tagtrack        = 0x420c,
+};
+
+static struct model_keys g_keys;
+static struct primebox_mixer_state *g_mixer = NULL;
+static struct primebox_mixer_state  g_mixer_local;
+
+static void detect_target_model(void)
+{
+     const char *m = getenv("PRIMEBOX_MODEL");
+     if (m && (strcasecmp(m, "xz") == 0 || strcasecmp(m, "xdj-xz") == 0 ||
+               strcasecmp(m, "xdjxz") == 0)) {
+          g_model = MODEL_XZ;
+          g_keys = k_keys_xz;
+     } else {
+          g_model = MODEL_RX3;
+          g_keys = k_keys_rx3;
+     }
+}
+
 #define KEY_MANAGER_OFF   100
 #define SENDKEY_VTABLE_WORD 2
 
@@ -110,67 +354,8 @@ static int is_rbp_process(void)
 #define OP_ROTATE     4
 #define OP_VALUE      5        /* absolute value: payload is the float f arg */
 
-#define CH_GLOBAL     1        /* browse/source/selector used ch 1 (deck1) live */
-
-/* ---- RX3 keycodes ---- */
-#define K_SELECTOR    0x420c
-#define K_BROWSE      0x0202
-#define K_SOURCE      0x0201
-#define K_USB1        0x0209
-#define K_LINK        0x0207
-#define K_REKORDBOX   0x0208
-#define K_TAGLIST     0x0203
-#define K_MENU        0x0206
-#define K_INFO        0x020b
-#define K_BACK        0x420d
-#define K_LOAD        0x4311
-#define K_PLAY        0x4101
-#define K_CUE         0x4102
-#define K_SYNC        0x4112
-#define K_VINYL       0x4104
-#define K_JOG_TOUCH   0x4306
-#define K_JOG_ROT     0x4305
-#define K_TEMPO_RANGE 0x4107
-#define K_MT          0x4108
-#define K_TEMPO_SLIDER 0x4109
-#define K_ALOOP       0x4114
-#define K_HOTCUE      0x4113
-#define K_SLIPLOOP    0x4115
-#define K_BEATJUMP    0x4116
-#define K_PAD1        0x4117
-#define K_LOOPIN      0x410c
-#define K_LOOPOUT     0x410d
-#define K_RELOOP      0x410e
-#define K_REV         0x410f
-#define K_SLIP        0x4110
-#define K_MASTER      0x4111
-#define K_MASTERCUE   0x4407
-#define K_TRIM        0x5019
-#define K_EQH         0x501a
-#define K_EQM         0x501b
-#define K_EQL         0x501c
-#define K_FADER       0x501e
-#define K_XFADER      0x6017
-#define K_HPMIX       0x4405
-#define K_HPLEVEL     0x4406
-#define K_COLOR       0x509d
-#define K_FILTER      0x50a6
-#define K_DUBECHO     0x50a2
-#define K_SWEEP       0x50a3
-#define K_NOISE       0x50a4
-#define K_SPACE       0x50a5
-#define K_CRUSH       0x50a1
-#define K_BFXTYPE     0x448b
-#define K_BFXCH       0x448c
-#define BFX_CH_MASTER 5
-#define K_BFX         0x448d
-#define K_TIME        0x448e
-#define K_DEPTH       0x448f
-#define K_BEATPREV    0x4490
-#define K_BEATNEXT    0x4491
-#define K_TAP         0x4492
-#define K_EFFECTQUANT 0x0493
-#define K_MIC         0x0814
+#define CH_GLOBAL      (g_keys.ch_global)
+#define CH_BROWSE_SIDE (g_keys.ch_browse_side)
 
 static int is_rbp_checked = -1;
 
@@ -182,7 +367,7 @@ static void *get_key_manager(void)
           is_rbp_checked = is_rbp_process();
      if (!is_rbp_checked)
           return NULL;
-     p = (void **)UI_OBJ_MGR_GLOBAL;
+     p = (void **)(uintptr_t)g_keys.ui_obj_mgr_global;
      if (!p)
           return NULL;
      mgr = *p;
@@ -295,7 +480,8 @@ static void detect_device_profile(void)
           g_mixer_rch[1] = 1;
      }
 
-     klog("knobshim2: profile=%s deck_rch=[%d,%d] mixer_rch=[%d,%d] led=%d oled=%d\n",
+     klog("knobshim2: model=%s profile=%s deck_rch=[%d,%d] mixer_rch=[%d,%d] led=%d oled=%d\n",
+          g_model == MODEL_XZ ? "XDJ-XZ" : "XDJ-RX3",
           g_profile == PROF_PRIME4 ? "JC11(Prime4)" : "JP11(PrimeGO)",
           g_deck_rch[0], g_deck_rch[1], g_mixer_rch[0], g_mixer_rch[1],
           g_enable_led, g_enable_oled);
@@ -485,28 +671,26 @@ static const char *const k_cfx_names[6] = {
      "FILTER", "ECHO", "SWEEP", "NOISE", "SPACE", "CRUSH"
 };
 
-static const int k_cfx_keys[6] = {
-     K_FILTER, K_DUBECHO, K_SWEEP, K_NOISE, K_SPACE, K_CRUSH
+static int g_cfx_keys[6];
+
+static const char *const k_bfx_ch_names[6] = {
+     "CH 1", "CH 2", "CH 3", "CH 4", "MST", "MIC"
 };
 
-static const char *const k_bfx_ch_names[4] = {
-     "CH 1", "CH 2", "MST", "MIC"
-};
-
-static const int k_bfx_ch_vals[4] = {
-     0, 1, BFX_CH_MASTER, 2
-};
+static int g_bfx_ch_vals[6] = { 0, 1, 0, 1, 5, 2 };
 
 struct prime4_fx_ui {
      int bfx_idx;       /* 0..13 */
      int bfx_on;        /* 0/1 */
      int beat_idx;      /* 0..8 -> default 5 ("1/1") */
-     int bfx_ch_idx;    /* 0=CH1, 1=CH2, 2=MST, 3=MIC -> default 2 (MST) */
+     int bfx_ch_idx;    /* 0=CH1, 1=CH2, 2=CH3, 3=CH4, 4=MST, 5=MIC -> default 4 (MST) */
      int bfx_depth;     /* 0..127 */
      int bfx_time;      /* 0..127 -> default 64 */
      int cfx_idx;       /* 0..5 -> default 0 (FILTER) */
      int cfx_on;        /* 0/1 -> default 1 */
-     int ch_color[2];   /* 0..127 -> default 64 (center) */
+     int ch_color[4];   /* 0..127 -> default 64 (center) */
+     int left_alt_deck; /* 0=Deck1, 1=Deck3 */
+     int right_alt_deck;/* 0=Deck2, 1=Deck4 */
      int quant_on;      /* 0/1 */
      int tap_flash;     /* 0/1 */
 
@@ -520,7 +704,7 @@ struct prime4_fx_ui {
 };
 
 static struct prime4_fx_ui p4_fx = {
-     0, 0, 5, 2, 64, 64, 0, 1, { 64, 64 }, 0, 0,
+     0, 0, 5, 4, 64, 64, 0, 1, { 64, 64, 64, 64 }, 0, 0, 0, 0,
      { {0} }, { -1,-1,-1,-1,-1,-1,-1,-1 }, { -1,-1,-1,-1,-1,-1,-1,-1 },
      0xFF, 0, 0, 0
 };
@@ -565,9 +749,15 @@ static void prime4_sync_fx_leds(void)
           seq_send_note(15, 12 + i, active ? 127 : 1);
      }
 
-     /* Mixer Ch1 / Ch2 FX1 Assign buttons (Note 1) */
-     seq_send_note(g_mixer_rch[0], 1, (p4_fx.bfx_ch_idx == 0) ? 127 : 1);
-     seq_send_note(g_mixer_rch[1], 1, (p4_fx.bfx_ch_idx == 1) ? 127 : 1);
+     /* Mixer Ch1..Ch4 FX1 Assign buttons (Note 1) */
+     for (int c = 0; c < 4; c++)
+          seq_send_note(c, 1, (p4_fx.bfx_ch_idx == c) ? 127 : 1);
+
+     /* Deck Select RGB LEDs (ch 15 Note 28..31) */
+     prime4_send_rgb(15, 28, p4_fx.left_alt_deck  ? 127 : 0, p4_fx.left_alt_deck  ? 48 : 127, 24);
+     prime4_send_rgb(15, 29, p4_fx.right_alt_deck ? 127 : 0, p4_fx.right_alt_deck ? 24 : 64,  127);
+     prime4_send_rgb(15, 30, p4_fx.left_alt_deck  ? 127 : 8, p4_fx.left_alt_deck  ? 48 : 8,   16);
+     prime4_send_rgb(15, 31, p4_fx.right_alt_deck ? 127 : 8, p4_fx.right_alt_deck ? 24 : 8,   32);
 }
 
 static void prime4_format_oled(int screen, char *text_out, size_t cap, int *m_start, int *m_end)
@@ -585,10 +775,10 @@ static void prime4_format_oled(int screen, char *text_out, size_t cap, int *m_st
           *m_end = p4_fx.bfx_time;
           break;
      }
-     case 2: /* FX1 FREQ: Beat FX Route (CH1 / CH2 / MST / MIC) */
+     case 2: /* FX1 FREQ: Beat FX Route (CH1..CH4 / MST / MIC) */
           snprintf(text_out, cap, "TO: %s", k_bfx_ch_names[p4_fx.bfx_ch_idx]);
-          *m_start = p4_fx.bfx_ch_idx * 32;
-          *m_end = p4_fx.bfx_ch_idx * 32 + 31;
+          *m_start = (p4_fx.bfx_ch_idx * 127) / 6;
+          *m_end = ((p4_fx.bfx_ch_idx + 1) * 127) / 6;
           break;
      case 3: /* FX1 WET/DRY: Beat Fraction + ON/OFF + Wet/Dry meter */
           snprintf(text_out, cap, "%s %s", k_beat_names[p4_fx.beat_idx], p4_fx.bfx_on ? "ON" : "OFF");
@@ -606,25 +796,29 @@ static void prime4_format_oled(int screen, char *text_out, size_t cap, int *m_st
                *m_end = p4_fx.cfx_idx * 21 + 21;
           }
           break;
-     case 5: { /* FX2 PARAM: Ch1 Sound Color FX live knob + bipolar meter */
-          int d = p4_fx.ch_color[0] - 64;
+     case 5: { /* FX2 PARAM: Left Deck Color FX knob + bipolar meter */
+          int ls = g_mixer ? g_mixer->left_strip : 0;
+          int cv = p4_fx.ch_color[ls & 3];
+          int d = cv - 64;
           if (d >= -4 && d <= 4)
-               snprintf(text_out, cap, "CH1: C%s", p4_fx.quant_on ? " Q" : "");
+               snprintf(text_out, cap, "D%d: C%s", (ls == 2) ? 3 : 1, p4_fx.quant_on ? " Q" : "");
           else
-               snprintf(text_out, cap, "CH1:%+d", d);
-          *m_start = (p4_fx.ch_color[0] < 64) ? p4_fx.ch_color[0] : 64;
-          *m_end = (p4_fx.ch_color[0] > 64) ? p4_fx.ch_color[0] : 64;
+               snprintf(text_out, cap, "D%d:%+d", (ls == 2) ? 3 : 1, d);
+          *m_start = (cv < 64) ? cv : 64;
+          *m_end = (cv > 64) ? cv : 64;
           if (*m_end - *m_start < 4) { *m_start = 62; *m_end = 66; }
           break;
      }
-     case 6: { /* FX2 FREQ: Ch2 Sound Color FX live knob + bipolar meter */
-          int d = p4_fx.ch_color[1] - 64;
+     case 6: { /* FX2 FREQ: Right Deck Color FX knob + bipolar meter */
+          int rs = g_mixer ? g_mixer->right_strip : 1;
+          int cv = p4_fx.ch_color[rs & 3];
+          int d = cv - 64;
           if (d >= -4 && d <= 4)
-               snprintf(text_out, cap, "CH2: C");
+               snprintf(text_out, cap, "D%d: C", (rs == 3) ? 4 : 2);
           else
-               snprintf(text_out, cap, "CH2:%+d", d);
-          *m_start = (p4_fx.ch_color[1] < 64) ? p4_fx.ch_color[1] : 64;
-          *m_end = (p4_fx.ch_color[1] > 64) ? p4_fx.ch_color[1] : 64;
+               snprintf(text_out, cap, "D%d:%+d", (rs == 3) ? 4 : 2, d);
+          *m_start = (cv < 64) ? cv : 64;
+          *m_end = (cv > 64) ? cv : 64;
           if (*m_end - *m_start < 4) { *m_start = 62; *m_end = 66; }
           break;
      }
@@ -969,7 +1163,10 @@ static int shift_down = 0;
 
 static int source_menu_with_usb1(void)
 {
-     if (*(volatile uint32_t *)0x326f8b8 != 12)   /* browseMode != 12 */
+     uint32_t mode = (g_model == MODEL_XZ)
+          ? *(volatile uint32_t *)0x0224e5f4
+          : *(volatile uint32_t *)0x326f8b8;
+     if (mode != 12)   /* browseMode != 12 (Source screen) */
           return 0;
      if (access("/media/usb1/sda1/PIONEER/rekordbox/export.pdb", F_OK) != 0)
           return 0;
@@ -979,10 +1176,10 @@ static int source_menu_with_usb1(void)
 static void prime4_set_bfx_route(int new_idx)
 {
      if (new_idx < 0) new_idx = 0;
-     if (new_idx > 3) new_idx = 3;
+     if (new_idx > 5) new_idx = 5;
      p4_fx.bfx_ch_idx = new_idx;
      g_bfx_user_routed = 1;
-     send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, k_bfx_ch_vals[new_idx]);
+     send_rx_key(g_keys.k_bfxch, OP_VALUE, CH_GLOBAL, g_bfx_ch_vals[new_idx]);
      prime4_mark_oled(2);
      prime4_mark_oled(7);
      prime4_sync_fx_leds();
@@ -993,14 +1190,14 @@ static void prime4_select_cfx(int idx, int allow_toggle)
      if (idx < 0) idx = 0;
      if (idx > 5) idx = 5;
      if (allow_toggle && p4_fx.cfx_on && p4_fx.cfx_idx == idx) {
-          int fxkey = k_cfx_keys[idx];
+          int fxkey = g_cfx_keys[idx];
           send_rx_key(fxkey, OP_PRESS, 1, 0);
           send_rx_key(fxkey, OP_RELEASE, 1, 0);
           send_rx_key(fxkey, OP_PRESS, 2, 0);
           send_rx_key(fxkey, OP_RELEASE, 2, 0);
           p4_fx.cfx_on = 0;
      } else {
-          int fxkey = k_cfx_keys[idx];
+          int fxkey = g_cfx_keys[idx];
           send_rx_key(fxkey, OP_PRESS, 1, 0);
           send_rx_key(fxkey, OP_RELEASE, 1, 0);
           send_rx_key(fxkey, OP_PRESS, 2, 0);
@@ -1008,8 +1205,67 @@ static void prime4_select_cfx(int idx, int allow_toggle)
           p4_fx.cfx_idx = idx;
           p4_fx.cfx_on = 1;
      }
+     if (g_mixer) {
+          g_mixer->cfx_idx = (uint8_t)p4_fx.cfx_idx;
+          g_mixer->cfx_on = (uint8_t)p4_fx.cfx_on;
+          g_mixer->seq++;
+     }
      prime4_mark_oled(4);
      prime4_sync_fx_leds();
+}
+
+static void update_mixer_note(int ch, int note, int on)
+{
+     if (!g_mixer) return;
+     if (ch == 15 && note == 11 && on) {
+          g_mixer->split_cue = !g_mixer->split_cue;
+          g_mixer->seq++;
+          if (g_profile == PROF_PRIME4 && g_enable_led)
+               seq_send_note(15, 11, g_mixer->split_cue ? 127 : 1);
+          return;
+     }
+     if (ch >= 0 && ch < 4) {
+          if (note == 13 && on) {
+               g_mixer->pfl[ch] = !g_mixer->pfl[ch];
+               g_mixer->seq++;
+               if (g_profile == PROF_PRIME4 && g_enable_led)
+                    seq_send_note(ch, 13, g_mixer->pfl[ch] ? 127 : 1);
+          } else if (note == 15 && on) {
+               uint8_t cur = g_mixer->xf_assign[ch];
+               g_mixer->xf_assign[ch] = (cur == 1) ? 0 : (cur == 0 ? 2 : 1);
+               g_mixer->seq++;
+               if (g_profile == PROF_PRIME4 && g_enable_led)
+                    seq_send_note(ch, 15, g_mixer->xf_assign[ch] ? 127 : 1);
+          }
+     }
+}
+
+static void update_mixer_cc(int ch, int cc, int val)
+{
+     if (!g_mixer) return;
+     uint8_t u7 = (uint8_t)((val < 0) ? 0 : (val > 127 ? 127 : val));
+     if (ch == 15) {
+          if (cc == 14) { g_mixer->xfader = u7; g_mixer->seq++; }
+          else if ((g_profile == PROF_PRIME4 && cc == 9) ||
+                   (g_profile == PROF_PRIMEGO && cc == 12)) {
+               g_mixer->cue_mix = u7; g_mixer->seq++;
+          } else if ((g_profile == PROF_PRIME4 && cc == 10) ||
+                     (g_profile == PROF_PRIMEGO && cc == 13)) {
+               g_mixer->cue_gain = u7; g_mixer->seq++;
+          }
+          return;
+     }
+     if (ch >= 0 && ch < 4) {
+          switch (cc) {
+          case 3:  g_mixer->trim[ch] = u7;  g_mixer->seq++; break;
+          case 4:  g_mixer->eq_h[ch] = u7;  g_mixer->seq++; break;
+          case 6:  g_mixer->eq_m[ch] = u7;  g_mixer->seq++; break;
+          case 8:  g_mixer->eq_l[ch] = u7;  g_mixer->seq++; break;
+          case 11: g_mixer->color[ch] = u7; g_mixer->seq++; break;
+          case 14: g_mixer->fader[ch] = u7; g_mixer->seq++; break;
+          default: break;
+          }
+     }
 }
 
 static void handle_note(int ch, int note, int on)
@@ -1018,17 +1274,49 @@ static void handle_note(int ch, int note, int on)
          (g_profile == PROF_PRIME4 && (ch == g_deck_rch[0] || ch == g_deck_rch[1]) && note == 28))
           shift_down = on;
 
+     update_mixer_note(ch, note, on);
+
      if (ch == 15 && (note == 4 || note == 6)) {
           if (source_menu_with_usb1()) {
-               send_rx_key(K_USB1, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
+               send_rx_key(g_keys.k_usb1, on ? OP_PRESS : OP_RELEASE, CH_BROWSE_SIDE, 0);
                if (verbose)
-                    klog("knobshim2: ch15 note%d %s -> USB1 select 0x0209\n",
-                         note, on ? "on" : "off");
+                    klog("knobshim2: ch15 note%d %s -> USB1 select 0x%04x\n",
+                         note, on ? "on" : "off", g_keys.k_usb1);
                return;
           }
      }
 
-     /* Prime 4 global Sweep FX buttons (ch 15 notes 12..15) apply to both RX3 channels */
+     /* Prime 4 Deck Select (ch 15 Note 28..31 or deck ch 4/5 Note 31) */
+     if (g_profile == PROF_PRIME4 &&
+         ((ch == 15 && note >= 28 && note <= 31) ||
+          ((ch == g_deck_rch[0] || ch == g_deck_rch[1]) && note == 31))) {
+          if (on) {
+               int is_right = (ch == 15) ? (note == 29 || note == 31) : (ch == g_deck_rch[1]);
+               int want_alt = (ch == 15) ? (note >= 30) : (is_right ? !p4_fx.right_alt_deck : !p4_fx.left_alt_deck);
+               if (!is_right) {
+                    p4_fx.left_alt_deck = want_alt;
+                    if (g_mixer) { g_mixer->left_strip = want_alt ? 2 : 0; g_mixer->seq++; }
+                    if (g_keys.k_deckselect) {
+                         send_rx_key(g_keys.k_deckselect, OP_PRESS, 1, 0);
+                         send_rx_key(g_keys.k_deckselect, OP_RELEASE, 1, 0);
+                    }
+                    prime4_mark_oled(5);
+               } else {
+                    p4_fx.right_alt_deck = want_alt;
+                    if (g_mixer) { g_mixer->right_strip = want_alt ? 3 : 1; g_mixer->seq++; }
+                    if (g_keys.k_deckselect) {
+                         send_rx_key(g_keys.k_deckselect, OP_PRESS, 2, 0);
+                         send_rx_key(g_keys.k_deckselect, OP_RELEASE, 2, 0);
+                    }
+                    prime4_mark_oled(6);
+               }
+               prime4_sync_fx_leds();
+               klog("knobshim2: DeckSelect side=%s alt=%d\n", is_right ? "R" : "L", want_alt);
+          }
+          return;
+     }
+
+     /* Prime 4 global Sweep FX buttons (ch 15 notes 12..15) apply to both channels */
      if (g_profile == PROF_PRIME4 && ch == 15 && note >= 12 && note <= 15) {
           if (on) {
                prime4_select_cfx(note - 12, 1);
@@ -1039,12 +1327,11 @@ static void handle_note(int ch, int note, int on)
           return;
      }
 
-     /* Prime 4 Mixer Ch1/Ch2 FX1 Assign buttons (ch 0..3 Note 1) route Beat FX */
-     if (g_profile == PROF_PRIME4 && note == 1 &&
-         (ch == g_mixer_rch[0] || ch == g_mixer_rch[1])) {
+     /* Prime 4 Mixer Ch1..Ch4 FX1 Assign buttons (ch 0..3 Note 1) route Beat FX */
+     if (g_profile == PROF_PRIME4 && note == 1 && ch >= 0 && ch <= 3) {
           if (on) {
-               int target = (ch == g_mixer_rch[0]) ? 0 : 1;
-               prime4_set_bfx_route((p4_fx.bfx_ch_idx == target) ? 2 : target);
+               int target = ch;
+               prime4_set_bfx_route((p4_fx.bfx_ch_idx == target) ? 4 : target);
           }
           return;
      }
@@ -1053,8 +1340,7 @@ static void handle_note(int ch, int note, int on)
      if (g_profile == PROF_PRIME4 && (ch == 6 || ch == 7)) {
           if (note == 6) {
                if (ch == 6) {
-                    /* FX1 ON/OFF: toggle RX3 Beat FX */
-                    send_rx_key(K_BFX, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
+                    send_rx_key(g_keys.k_bfx, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
                     if (on) {
                          p4_fx.bfx_on = !p4_fx.bfx_on;
                          prime4_mark_oled(3);
@@ -1062,21 +1348,18 @@ static void handle_note(int ch, int note, int on)
                          prime4_sync_fx_leds();
                     }
                } else if (on) {
-                    /* FX2 ON/OFF: toggle RX3 Sound Color FX on Ch 1 & 2 */
                     prime4_select_cfx(p4_fx.cfx_idx, 1);
                }
                return;
           }
           if (note == 7) {
                if (ch == 6) {
-                    /* FX1 Tap Tempo */
-                    send_rx_key(K_TAP, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
+                    send_rx_key(g_keys.k_tap, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
                     p4_fx.tap_flash = on ? 1 : 0;
                     prime4_mark_oled(1);
                     prime4_sync_fx_leds();
                } else {
-                    /* FX2 Param Push -> RX3 FX Quantize toggle */
-                    send_rx_key(K_EFFECTQUANT, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
+                    send_rx_key(g_keys.k_effectquant, on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
                     if (on) {
                          p4_fx.quant_on = !p4_fx.quant_on;
                          prime4_mark_oled(5);
@@ -1087,12 +1370,10 @@ static void handle_note(int ch, int note, int on)
           }
           if (note == 8 && on) {
                if (ch == 6) {
-                    /* FX1 Reset: snap Route back to MASTER and center Time tracker */
                     p4_fx.bfx_time = 64;
-                    prime4_set_bfx_route(2);
+                    prime4_set_bfx_route(4);
                     prime4_mark_oled(1);
                } else {
-                    /* FX2 Reset: snap Sound Color FX back to FILTER */
                     prime4_select_cfx(0, 0);
                }
                return;
@@ -1100,7 +1381,7 @@ static void handle_note(int ch, int note, int on)
           if (note == 9 || note == 10) {
                int dir = (note == 10) ? 1 : -1;
                if (!shift_down)
-                    send_rx_key((dir > 0) ? K_BEATNEXT : K_BEATPREV,
+                    send_rx_key((dir > 0) ? g_keys.k_beatnext : g_keys.k_beatprev,
                                 on ? OP_PRESS : OP_RELEASE, CH_GLOBAL, 0);
                if (on) {
                     int nb = p4_fx.beat_idx + dir;
@@ -1118,13 +1399,8 @@ static void handle_note(int ch, int note, int on)
      for (int i = 0; i < note_map_n; i++) {
           if (note_map[i].rch == ch && note_map[i].note == note) {
                if (note_map[i].key == 0) {
-                    if (g_profile == PROF_PRIME4 && g_enable_led && on && note == 13) {
-                         /* Toggle PFL button LED locally for visual cue feedback */
-                         note_map[i].pressed = !note_map[i].pressed;
-                         seq_send_note(ch, 13, note_map[i].pressed ? 127 : 1);
-                    }
                     if (verbose)
-                         klog("knobshim2: ch%d note%d (log-only)\n", ch, note);
+                         klog("knobshim2: ch%d note%d (mixer-only)\n", ch, note);
                     return;
                }
                int key = note_map[i].key;
@@ -1133,18 +1409,19 @@ static void handle_note(int ch, int note, int on)
                     *p = 1;
                     send_rx_key(key, OP_PRESS, note_map[i].sch, 0);
                     if (g_profile == PROF_PRIME4 && g_enable_led &&
-                        (key == K_PLAY || key == K_CUE || key == K_SYNC || key == K_BFX)) {
+                        (key == g_keys.k_play || key == g_keys.k_cue ||
+                         key == g_keys.k_sync || key == g_keys.k_bfx)) {
                          seq_send_note(ch, note, 127);
                     }
-                    if (verbose || key == K_FILTER || key == K_SWEEP ||
-                        key == K_BFX || key == K_BEATPREV || key == K_BEATNEXT)
+                    if (verbose || key == g_keys.k_filter || key == g_keys.k_sweep ||
+                        key == g_keys.k_bfx || key == g_keys.k_beatprev || key == g_keys.k_beatnext)
                          klog("knobshim2: ch%d note%d -> 0x%04x press (sch%d)\n",
                               ch, note, key, note_map[i].sch);
                } else if (!on && *p) {
                     *p = 0;
                     send_rx_key(key, OP_RELEASE, note_map[i].sch, 0);
-                    if (verbose || key == K_FILTER || key == K_SWEEP ||
-                        key == K_BFX || key == K_BEATPREV || key == K_BEATNEXT)
+                    if (verbose || key == g_keys.k_filter || key == g_keys.k_sweep ||
+                        key == g_keys.k_bfx || key == g_keys.k_beatprev || key == g_keys.k_beatnext)
                          klog("knobshim2: ch%d note%d -> 0x%04x release (sch%d)\n",
                               ch, note, key, note_map[i].sch);
                }
@@ -1157,6 +1434,8 @@ static void handle_note(int ch, int note, int on)
 
 static void handle_cc_abs(int ch, int cc, int val)
 {
+     update_mixer_cc(ch, cc, val);
+
      /* Prime 4 FX1 (ch 6) & FX2 (ch 7) relative encoders: CC1 Select, CC2 Time, CC3 Route */
      if (g_profile == PROF_PRIME4 && (ch == 6 || ch == 7) && (cc >= 1 && cc <= 3)) {
           int delta = (val >= 64) ? (val - 128) : val;
@@ -1165,26 +1444,22 @@ static void handle_cc_abs(int ch, int cc, int val)
           int step = (delta > 0) ? 1 : -1;
           if (cc == 1) {
                if (ch == 6) {
-                    /* FX1 SELECT: RX3 Beat FX type (SHIFT adjusts OLED label only for resync) */
                     if (!shift_down)
-                         rot_clamped(K_BFXTYPE, CH_GLOBAL, step);
+                         rot_clamped(g_keys.k_bfxtype, CH_GLOBAL, step);
                     p4_fx.bfx_idx = (p4_fx.bfx_idx + step + 14) % 14;
                     prime4_mark_oled(0);
                } else {
-                    /* FX2 SELECT: Cycle all 6 RX3 Sound Color FX modes (incl. SPACE & CRUSH!) */
                     int next_cfx = (p4_fx.cfx_idx + step + 6) % 6;
                     prime4_select_cfx(next_cfx, 0);
                }
           } else if (cc == 2) {
-               /* Shared Beat FX Time encoder on both strips */
-               rot_clamped(K_TIME, CH_GLOBAL, delta);
+               rot_clamped(g_keys.k_time, CH_GLOBAL, delta);
                int nt = p4_fx.bfx_time + delta * 4;
                if (nt < 0) nt = 0;
                if (nt > 127) nt = 127;
                p4_fx.bfx_time = nt;
                prime4_mark_oled(1);
           } else {
-               /* CC 3 (FREQUENCY) repurposed as intuitive Beat FX Route selector */
                prime4_set_bfx_route(p4_fx.bfx_ch_idx + step);
           }
           if (verbose)
@@ -1198,20 +1473,20 @@ static void handle_cc_abs(int ch, int cc, int val)
                if (v != abs_map[i].last) {
                     abs_map[i].last = v;
                     float fval = (float)v / 1023.0f;
-                    int op = (abs_map[i].key == K_COLOR || abs_map[i].key == K_DEPTH) ? OP_VALUE : OP_ROTATE;
+                    int op = (abs_map[i].key == g_keys.k_color || abs_map[i].key == g_keys.k_depth) ? OP_VALUE : OP_ROTATE;
                     send_rx_key_f(abs_map[i].key, op, abs_map[i].sch, v, fval);
                     if (g_profile == PROF_PRIME4) {
-                         if (abs_map[i].key == K_DEPTH) {
+                         if (abs_map[i].key == g_keys.k_depth) {
                               p4_fx.bfx_depth = (val < 0) ? 0 : (val > 127 ? 127 : val);
                               prime4_mark_oled(3);
                               prime4_mark_oled(7);
-                         } else if (abs_map[i].key == K_COLOR &&
-                                    (abs_map[i].sch == 1 || abs_map[i].sch == 2)) {
-                              p4_fx.ch_color[abs_map[i].sch - 1] = (val < 0) ? 0 : (val > 127 ? 127 : val);
-                              prime4_mark_oled(abs_map[i].sch == 1 ? 5 : 6);
+                         } else if (abs_map[i].key == g_keys.k_color &&
+                                    ch >= 0 && ch < 4) {
+                              p4_fx.ch_color[ch] = (val < 0) ? 0 : (val > 127 ? 127 : val);
+                              prime4_mark_oled((ch & 1) ? 6 : 5);
                          }
                     }
-                    if (verbose || (abs_map[i].key == K_COLOR && tempo_verbose) || abs_map[i].key == K_DEPTH)
+                    if (verbose || (abs_map[i].key == g_keys.k_color && tempo_verbose) || abs_map[i].key == g_keys.k_depth)
                          klog("knobshim2: ch%d cc%d -> 0x%04x val=%d f=%.3f (sch%d)\n",
                               ch, cc, abs_map[i].key, v, (double)fval, abs_map[i].sch);
                }
@@ -1229,7 +1504,7 @@ static void handle_knob_pos(int v)
      int delta = (v >= 64) ? (v - 128) : v;
      if (delta == 0)
           return;
-     rot_clamped(K_SELECTOR, CH_GLOBAL, delta * knob_scale);
+     rot_clamped(g_keys.k_selector, CH_BROWSE_SIDE, delta * knob_scale);
      if (verbose)
           klog("knobshim2: browse knob v=%d delta=%d\n", v, delta);
 }
@@ -1284,7 +1559,7 @@ static void handle_jog(int ch, int cc, int val)
      if (speed < -8.0f) speed = -8.0f;
      s->moving = 1;
      s->speed = speed;
-     send_rx_key_fl(K_JOG_ROT, OP_ROTATE, s->sch, 0, speed, (long)s->vpos);
+     send_rx_key_fl(g_keys.k_jog_rot, OP_ROTATE, s->sch, 0, speed, (long)s->vpos);
      if (jog_verbose)
           klog("knobshim2: jog ch%d delta=%d speed=%.2f pos=%u (sch%d)\n",
                ch, d, (double)speed, s->vpos, s->sch);
@@ -1305,7 +1580,7 @@ static void *jog_idle_thread(void *arg)
                     continue;
                s->moving = 0;
                s->speed = 0.0f;
-               send_rx_key_fl(K_JOG_ROT, OP_ROTATE, s->sch, 0, 0.0f, (long)s->vpos);
+               send_rx_key_fl(g_keys.k_jog_rot, OP_ROTATE, s->sch, 0, 0.0f, (long)s->vpos);
                if (jog_verbose)
                     klog("knobshim2: jog ch%d idle -> speed 0\n", s->rch);
           }
@@ -1356,7 +1631,7 @@ static void handle_pitch(int ch, int cc, int val)
      if (v10 < 0) v10 = 0;
      if (v10 > 1023) v10 = 1023;
 
-     send_rx_key_fl(K_TEMPO_SLIDER, OP_VALUE, sch, (long)v10, norm, (long)pos);
+     send_rx_key_fl(g_keys.k_tempo_slider, OP_VALUE, sch, (long)v10, norm, (long)pos);
      if (tempo_verbose)
           klog("knobshim2: pitch ch%d (deck %d) pos=%d -> tempo norm=%.3f v10=0x%03x\n",
                ch, sch, pos, (double)norm, v10);
@@ -1409,14 +1684,63 @@ static void *bfx_init_thread(void *arg)
           usleep(500000);
           if (g_bfx_user_routed)
                break;
-          send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, BFX_CH_MASTER);
+          send_rx_key(g_keys.k_bfxch, OP_VALUE, CH_GLOBAL, g_keys.bfx_ch_master);
      }
      klog("knobshim2: Beat FX Channel master enforcement complete\n");
      return NULL;
 }
 
+static void init_model_tables(void)
+{
+     g_cfx_keys[0] = g_keys.k_filter;
+     g_cfx_keys[1] = g_keys.k_dubecho;
+     g_cfx_keys[2] = g_keys.k_sweep;
+     g_cfx_keys[3] = g_keys.k_noise;
+     g_cfx_keys[4] = g_keys.k_space;
+     g_cfx_keys[5] = g_keys.k_crush;
+
+     if (g_model == MODEL_XZ) {
+          /* XDJ-XZ BeatFxCh enum: CH1=3, CH2=0, CH3=1, CH4=2, MST=6, MIC=4 */
+          g_bfx_ch_vals[0] = 3;
+          g_bfx_ch_vals[1] = 0;
+          g_bfx_ch_vals[2] = 1;
+          g_bfx_ch_vals[3] = 2;
+          g_bfx_ch_vals[4] = 6;
+          g_bfx_ch_vals[5] = 4;
+     } else {
+          g_bfx_ch_vals[0] = 0;
+          g_bfx_ch_vals[1] = 1;
+          g_bfx_ch_vals[2] = 0;
+          g_bfx_ch_vals[3] = 1;
+          g_bfx_ch_vals[4] = 5;
+          g_bfx_ch_vals[5] = 2;
+     }
+}
+
+static void init_shared_mixer(void)
+{
+     int mfd = real_open(PRIMEBOX_MIXER_PATH, O_RDWR | O_CREAT);
+     if (mfd >= 0) {
+          (void)chmod(PRIMEBOX_MIXER_PATH, 0666);
+          if (ftruncate(mfd, 4096) == 0) {
+               void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0);
+               if (p && p != MAP_FAILED) {
+                    g_mixer = (struct primebox_mixer_state *)p;
+                    primebox_mixer_init_defaults(g_mixer);
+                    real_close(mfd);
+                    return;
+               }
+          }
+          real_close(mfd);
+     }
+     primebox_mixer_init_defaults(&g_mixer_local);
+     g_mixer = &g_mixer_local;
+}
+
 static void build_maps(void)
 {
+     init_model_tables();
+
      /* Sync jog & pitch state receive channels with active hardware profile */
      for (int d = 0; d < 2; d++) {
           jog_state[d].rch = g_deck_rch[d];
@@ -1426,23 +1750,25 @@ static void build_maps(void)
      }
 
      /* ---- global (ch 15) ---- */
-     add_note(15, 3,  K_BACK, CH_GLOBAL);
-     add_note(15, 4,  K_SOURCE, CH_GLOBAL);
-     add_note(15, 6,  K_SELECTOR, CH_GLOBAL);
-     add_note(15, 7,  K_BROWSE, CH_GLOBAL);
-     add_note(15, 8,  K_TAGLIST, CH_GLOBAL);
-     add_note(15, 20, K_MENU, CH_GLOBAL);
-     add_note(15, 1,  K_LOAD, 1);
-     add_note(15, 2,  K_LOAD, 2);
-     add_abs(15, 14, K_XFADER, CH_GLOBAL);
+     add_note(15, 3,  g_keys.k_back, CH_BROWSE_SIDE);
+     add_note(15, 4,  g_keys.k_source, CH_BROWSE_SIDE);
+     add_note(15, 5,  g_keys.k_link, CH_BROWSE_SIDE);
+     add_note(15, 6,  g_keys.k_selector, CH_BROWSE_SIDE);
+     add_note(15, 7,  g_keys.k_browse, CH_GLOBAL);
+     add_note(15, 8,  g_keys.k_taglist, CH_GLOBAL);
+     add_note(15, 19, g_keys.k_info, CH_GLOBAL);
+     add_note(15, 20, g_keys.k_menu, CH_GLOBAL);
+     add_note(15, 1,  g_keys.k_load, 1);
+     add_note(15, 2,  g_keys.k_load, 2);
+     add_abs(15, 14, g_keys.k_xfader, CH_GLOBAL);
 
      if (g_profile == PROF_PRIME4) {
-          add_abs(15, 9,  K_HPMIX, CH_GLOBAL);     /* JC11 Cue Mix (0xBF 0x09) */
-          add_abs(15, 10, K_HPLEVEL, CH_GLOBAL);   /* JC11 Headphone Gain (0xBF 0x0A) */
-          add_note(15, 11, K_MASTERCUE, CH_GLOBAL);/* JC11 Split Cue */
+          add_abs(15, 9,  g_keys.k_hpmix, CH_GLOBAL);     /* JC11 Cue Mix (0xBF 0x09) */
+          add_abs(15, 10, g_keys.k_hplevel, CH_GLOBAL);   /* JC11 Headphone Gain (0xBF 0x0A) */
+          add_note(15, 11, g_keys.k_mastercue, CH_GLOBAL);/* JC11 Split Cue */
      } else {
-          add_abs(15, 12, K_HPMIX, CH_GLOBAL);     /* JP11 Cue Mix */
-          add_abs(15, 13, K_HPLEVEL, CH_GLOBAL);   /* JP11 Cue Gain */
+          add_abs(15, 12, g_keys.k_hpmix, CH_GLOBAL);     /* JP11 Cue Mix */
+          add_abs(15, 13, g_keys.k_hplevel, CH_GLOBAL);   /* JP11 Cue Gain */
      }
 
      /* ---- decks (Prime GO: 2/3, Prime 4: 4/5 -> deck 1/2) ---- */
@@ -1450,62 +1776,67 @@ static void build_maps(void)
           int rch = g_deck_rch[d];
           int sch = 1 + d;
           if (g_profile == PROF_PRIME4) {
-               add_note(rch, 1,  K_REV, sch);         /* Censor -> Reverse */
-               add_note(rch, 14, K_BEATJUMP, sch);    /* Slicer mode -> BeatJump */
-               add_note(rch, 34, K_MT, sch);          /* Dedicated Key Lock */
-               add_note(rch, 36, K_SLIP, sch);        /* Slip mode */
-               add_note(rch, 37, K_LOOPIN, sch);      /* Loop In */
-               add_note(rch, 38, K_LOOPOUT, sch);     /* Loop Out */
-               add_note(rch, 30, K_MASTER, sch);      /* Pitch Bend + */
+               add_note(rch, 1,  g_keys.k_rev, sch);         /* Censor -> Reverse */
+               if (g_keys.k_trrev) add_note(rch, 4, g_keys.k_trrev, sch); /* Track < */
+               if (g_keys.k_trfwd) add_note(rch, 5, g_keys.k_trfwd, sch); /* Track > */
+               if (g_keys.k_callrev) add_note(rch, 6, g_keys.k_callrev, sch); /* Search/Beat < */
+               if (g_keys.k_callfwd) add_note(rch, 7, g_keys.k_callfwd, sch); /* Search/Beat > */
+               add_note(rch, 14, g_keys.k_beatjump, sch);    /* Slicer mode -> BeatJump */
+               add_note(rch, 28, g_keys.k_shift, sch);       /* Shift */
+               add_note(rch, 34, g_keys.k_mt, sch);          /* Dedicated Key Lock */
+               add_note(rch, 36, g_keys.k_slip, sch);        /* Slip mode */
+               add_note(rch, 37, g_keys.k_loopin, sch);      /* Loop In */
+               add_note(rch, 38, g_keys.k_loopout, sch);     /* Loop Out */
+               add_note(rch, 30, g_keys.k_master, sch);      /* Pitch Bend + / Master */
           } else {
-               add_note(rch, (d == 0) ? 1 : 2, K_LOAD, sch);
-               add_note(rch, 30, K_MT, sch);
+               add_note(rch, (d == 0) ? 1 : 2, g_keys.k_load, sch);
+               add_note(rch, 30, g_keys.k_mt, sch);
           }
-          add_note(rch, 8,  K_SYNC, sch);
-          add_note(rch, 9,  K_CUE, sch);
-          add_note(rch, 10, K_PLAY, sch);
-          add_note(rch, 11, K_HOTCUE, sch);
-          add_note(rch, 12, K_ALOOP, sch);
-          add_note(rch, 13, K_SLIPLOOP, sch);
+          add_note(rch, 8,  g_keys.k_sync, sch);
+          add_note(rch, 9,  g_keys.k_cue, sch);
+          add_note(rch, 10, g_keys.k_play, sch);
+          add_note(rch, 11, g_keys.k_hotcue, sch);
+          add_note(rch, 12, g_keys.k_aloop, sch);
+          add_note(rch, 13, g_keys.k_sliploop, sch);
           for (int p = 0; p < 8; p++)
-               add_note(rch, 15 + p, K_PAD1 + p, sch);
-          add_note(rch, 29, K_TEMPO_RANGE, sch);
-          add_note(rch, 33, K_JOG_TOUCH, sch);
-          add_note(rch, 35, K_VINYL, sch);
-          add_note(rch, 39, K_ALOOP, sch);
-          add_abs(rch, 32, K_ALOOP, sch);
+               add_note(rch, 15 + p, g_keys.k_pad1 + p, sch);
+          add_note(rch, 29, g_keys.k_tempo_range, sch);
+          add_note(rch, 33, g_keys.k_jog_touch, sch);
+          add_note(rch, 35, g_keys.k_vinyl, sch);
+          add_note(rch, 39, g_keys.k_aloop, sch);
+          add_abs(rch, 32, g_keys.k_aloop, sch);
      }
 
-     /* ---- mixer channels (Prime GO: 0/1, Prime 4: configurable ch 0..3) ---- */
-     for (int m = 0; m < 2; m++) {
-          int rch = g_mixer_rch[m];
-          int sch = 1 + m;
-          add_abs(rch, 3,  K_TRIM, sch);
-          add_abs(rch, 4,  K_EQH, sch);
-          add_abs(rch, 6,  K_EQM, sch);
-          add_abs(rch, 8,  K_EQL, sch);
-          add_abs(rch, 14, K_FADER, sch);
-          add_abs(rch, 11, K_COLOR, sch);
-          add_note(rch, 13, 0, sch); /* PFL (LED toggle on JC11, log-only) */
+     /* ---- mixer channels (Prime GO: 0/1, Prime 4: all 4 strips ch 0..3) ---- */
+     int max_m = (g_profile == PROF_PRIME4) ? 4 : 2;
+     for (int m = 0; m < max_m; m++) {
+          int rch = (m < 2) ? g_mixer_rch[m] : m;
+          int sch = (g_model == MODEL_XZ) ? (1 + m) : ((m & 1) + 1);
+          add_abs(rch, 3,  g_keys.k_trim, sch);
+          add_abs(rch, 4,  g_keys.k_eqh, sch);
+          add_abs(rch, 6,  g_keys.k_eqm, sch);
+          add_abs(rch, 8,  g_keys.k_eql, sch);
+          add_abs(rch, 14, g_keys.k_fader, sch);
+          add_abs(rch, 11, g_keys.k_color, sch);
+          add_note(rch, 13, 0, sch); /* PFL (handled in update_mixer_note) */
           if (g_profile == PROF_PRIMEGO) {
-               add_note(rch, 14, K_FILTER, sch);
-               add_note(rch, 15, K_SWEEP, sch);
+               add_note(rch, 14, g_keys.k_filter, sch);
+               add_note(rch, 15, g_keys.k_sweep, sch);
           }
      }
 
      /* ---- FX ---- */
      if (g_profile == PROF_PRIME4) {
-          /* FX1 (ch 6) and FX2 (ch 7) Wet/Dry pots mapped in abs_map; notes/encoders handled in Prime 4 FX dispatcher */
-          add_abs(6, 4, K_DEPTH, CH_GLOBAL);
-          add_abs(7, 4, K_DEPTH, CH_GLOBAL);
+          add_abs(6, 4, g_keys.k_depth, CH_GLOBAL);
+          add_abs(7, 4, g_keys.k_depth, CH_GLOBAL);
      } else {
-          add_note(4, 6,  K_BFX, CH_GLOBAL);
-          add_abs(4, 4,   K_DEPTH, CH_GLOBAL);
-          add_note(4, 11, K_BEATPREV, CH_GLOBAL);
-          add_note(4, 12, K_BEATNEXT, CH_GLOBAL);
-          add_note(4, 7,  K_BFXTYPE, CH_GLOBAL);
-          add_note(4, 8,  K_TAP, CH_GLOBAL);
-          add_abs(4, 34,  K_TIME, CH_GLOBAL);
+          add_note(4, 6,  g_keys.k_bfx, CH_GLOBAL);
+          add_abs(4, 4,   g_keys.k_depth, CH_GLOBAL);
+          add_note(4, 11, g_keys.k_beatprev, CH_GLOBAL);
+          add_note(4, 12, g_keys.k_beatnext, CH_GLOBAL);
+          add_note(4, 7,  g_keys.k_bfxtype, CH_GLOBAL);
+          add_note(4, 8,  g_keys.k_tap, CH_GLOBAL);
+          add_abs(4, 34,  g_keys.k_time, CH_GLOBAL);
      }
 }
 
@@ -1518,7 +1849,9 @@ static void *midi_thread(void *arg)
      if (!is_rbp_process())
           return NULL;
 
+     detect_target_model();
      detect_device_profile();
+     init_shared_mixer();
 
      s = getenv("KNOB_SCALE");
      if (s) knob_scale = atoi(s);
@@ -1540,8 +1873,8 @@ static void *midi_thread(void *arg)
      verbose = getenv("KNOB_VERBOSE") != NULL;
 
      build_maps();
-     klog("knobshim2: thread started (maps: %d notes, %d abs knobs)\n",
-          note_map_n, abs_map_n);
+     klog("knobshim2: thread started (model=%s, maps: %d notes, %d abs knobs)\n",
+          g_model == MODEL_XZ ? "xz" : "rx3", note_map_n, abs_map_n);
 
      for (int i = 0; i < 300; i++) {
           if (get_key_manager())
@@ -1554,20 +1887,22 @@ static void *midi_thread(void *arg)
      }
      klog("knobshim2: KeyManager ready, opening sequencer...\n");
 
-     *(volatile uint32_t *)0x01149f50 = 0x01149f08; /* Input 0 -> Player 0 */
-     *(volatile uint32_t *)0x01149f54 = 0x01149f10; /* Input 1 -> Player 1 */
-     klog("knobshim2: routed Mixer Ch1 -> Deck1, Ch2 -> Deck2\n");
+     if (g_model == MODEL_RX3) {
+          *(volatile uint32_t *)0x01149f50 = 0x01149f08; /* Input 0 -> Player 0 */
+          *(volatile uint32_t *)0x01149f54 = 0x01149f10; /* Input 1 -> Player 1 */
+          klog("knobshim2: routed RX3 Mixer Ch1 -> Deck1, Ch2 -> Deck2\n");
+     }
 
-     send_rx_key(K_FILTER, OP_PRESS, 1, 0);
-     send_rx_key(K_FILTER, OP_RELEASE, 1, 0);
-     send_rx_key(K_FILTER, OP_PRESS, 2, 0);
-     send_rx_key(K_FILTER, OP_RELEASE, 2, 0);
-     send_rx_key_f(K_COLOR, OP_VALUE, 1, 512, 0.5f);
-     send_rx_key_f(K_COLOR, OP_VALUE, 2, 512, 0.5f);
+     send_rx_key(g_keys.k_filter, OP_PRESS, 1, 0);
+     send_rx_key(g_keys.k_filter, OP_RELEASE, 1, 0);
+     send_rx_key(g_keys.k_filter, OP_PRESS, 2, 0);
+     send_rx_key(g_keys.k_filter, OP_RELEASE, 2, 0);
+     send_rx_key_f(g_keys.k_color, OP_VALUE, 1, 512, 0.5f);
+     send_rx_key_f(g_keys.k_color, OP_VALUE, 2, 512, 0.5f);
      klog("knobshim2: Sound Color FX initialized to Filter on Ch1 & Ch2\n");
 
-     send_rx_key(K_BFXCH, OP_VALUE, CH_GLOBAL, BFX_CH_MASTER);
-     klog("knobshim2: Beat FX Channel set to MASTER (5)\n");
+     send_rx_key(g_keys.k_bfxch, OP_VALUE, CH_GLOBAL, g_keys.bfx_ch_master);
+     klog("knobshim2: Beat FX Channel set to MASTER (%d)\n", g_keys.bfx_ch_master);
 
      pthread_t bfx_tid;
      pthread_create(&bfx_tid, NULL, bfx_init_thread, NULL);
@@ -1617,11 +1952,23 @@ static void *usb_auto_thread(void *arg)
      (void)arg;
      int last_mounted = 0;
      for (;;) {
-          usleep(100000);
+          usleep(150000);
           if (!get_key_manager())
                continue;
 
           int mounted = access("/media/usb1/sda1/PIONEER/rekordbox/export.pdb", F_OK) == 0;
+          if (g_model == MODEL_XZ) {
+               volatile uint32_t *p_mode = (volatile uint32_t *)0x0224e5f4;
+               volatile uint32_t *p_dev  = (volatile uint32_t *)0x0224e5f8;
+               if (mounted && (!last_mounted || (*p_mode == 12 && *p_dev == 0))) {
+                    send_rx_key(g_keys.k_usb1, OP_PRESS, CH_BROWSE_SIDE, 0);
+                    send_rx_key(g_keys.k_usb1, OP_RELEASE, CH_BROWSE_SIDE, 0);
+                    klog("knobshim2: XZ USB1 detected -> sent K_USB1\n");
+               }
+               last_mounted = mounted;
+               continue;
+          }
+
           if (mounted) {
                volatile uint32_t *p_det_usb1 = (volatile uint32_t *)0x03256888;
                volatile uint32_t *p_det_usb2 = (volatile uint32_t *)0x03256944;

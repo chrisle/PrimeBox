@@ -9,13 +9,23 @@
 #
 # Usage:  sh /data/usb-watch.sh start|stop|status|run
 # Env:    PRIMEBOX_DEVICE=JC11|JP11 (auto-detected from devicetree)
+#         PRIMEBOX_MODEL=xz|rx3 (selects chroot mount path)
+#         CHROOT_DIR=/data/xz-run|/data/rbx3-run
 #         USBWATCH_MODE=auto|rear|all
 #         USBWATCH_BUSES="3 4"
 #         USBWATCH_POLL=1
 # =============================================================================
 
+if [ -n "${CHROOT_DIR:-}" ]; then
+  CHROOT="$CHROOT_DIR"
+elif [ "${PRIMEBOX_MODEL:-rx3}" = "xz" ] || { [ -d /data/xz-run/lib ] && [ ! -d /data/rbx3-run/lib ]; }; then
+  CHROOT="/data/xz-run"
+else
+  CHROOT="/data/rbx3-run"
+fi
+
 MNT=/media/usb1/sda1
-CH_MNT=/data/rbx3-run/media/usb1/sda1
+CH_MNT="${CH_MNT:-$CHROOT/media/usb1/sda1}"
 FIFO=/tmp/udev_usb1
 LOG=/data/usbwatch.log
 PIDFILE=/tmp/usbwatch.pid

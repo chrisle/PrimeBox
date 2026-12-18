@@ -54,11 +54,18 @@ export function decodeJogDelta(deltaCounts: number, dtMs: number, ppr = 128, rev
   return { signedDelta, speed };
 }
 
+export type PlayerTouchModel = 'rx3' | 'xz';
+export type TouchProtocol = 'tsc2007' | 'ak4187';
+
 export interface TouchTranslationResult {
+  model: PlayerTouchModel;
+  protocol: TouchProtocol;
   rawX: number;
   rawY: number;
   portraitX: number;
   portraitY: number;
+  logicalX: number;
+  logicalY: number;
   rx3RawX: number;
   rx3RawY: number;
   calibratedX: number;
@@ -95,6 +102,8 @@ export function translateEvdevTouch(
   maxRange: number,
   rotDeg: 0 | 90 | 180 | 270,
   isNewContact: boolean,
+  model: PlayerTouchModel = 'rx3',
+  protocol: TouchProtocol = model === 'xz' ? 'ak4187' : 'tsc2007',
 ): TouchTranslationResult {
   const span = Math.max(256, Math.round(maxRange));
   const rx = Math.max(0, Math.min(span - 1, Math.round(rawX)));
@@ -106,47 +115,89 @@ export function translateEvdevTouch(
   const px = Math.floor((rx * physW) / span);
   const py = Math.floor((ry * physH) / span);
 
-  let screenX = px;
-  let screenY = py;
+  const landW = rotDeg === 90 || rotDeg === 270 ? physH : physW;
+  const landH = rotDeg === 90 || rotDeg === 270 ? physW : physH;
+
+  let landX = px;
+  let landY = py;
   if (rotDeg === 90) {
-    screenX = 1279 - py;
-    screenY = px;
+    landX = landW - 1 - py;
+    landY = px;
   } else if (rotDeg === 180) {
-    screenX = 1279 - px;
-    screenY = 799 - py;
+    landX = landW - 1 - px;
+    landY = landH - 1 - py;
   } else if (rotDeg === 270) {
-    screenX = py;
-    screenY = 799 - px;
+    landX = py;
+    landY = landH - 1 - px;
   }
 
-  const rx3RawX = Math.max(0, Math.min(1279, 1279 - screenX));
-  const rx3RawY = Math.max(0, Math.min(799, screenY));
-  const calibratedX = Math.max(0, Math.min(1279, 1279 - rx3RawX));
-  const calibratedY = rx3RawY;
+  const logW = model === 'xz' ? 800 : 1280;
+  const logH = model === 'xz' ? 480 : 800;
+
+  let outW = landW;
+  let outH = landH;
+  if (logW !== landW || logH !== landH) {
+    if (landW * logH <= landH * logW) {
+      outW = landW;
+      outH = Math.floor((landW * logH) / logW);
+    } else {
+      outH = landH;
+      outW = Math.floor((landH * logW) / logH);
+    }
+  }
+  const offX = Math.floor((landW - outW) / 2);
+  const offY = Math.floor((landH - outH) / 2);
+  const vx = Math.max(0, Math.min(outW - 1, landX - offX));
+  const vy = Math.max(0, Math.min(outH - 1, landY - offY));
+
+  const screenX = Math.max(0, Math.min(logW - 1, Math.floor((vx * logW) / outW)));
+  const screenY = Math.max(0, Math.min(logH - 1, Math.floor((vy * logH) / outH)));
+
+  let outX: number;
+  let outY: number;
+  if (model === 'xz' || protocol === 'ak4187') {
+    if (protocol === 'ak4187') {
+      outX = 824 + Math.floor(((logW - 1 - screenX) * 3208) / (logW - 1));
+      outY = 925 + Math.floor((screenY * 3056) / (logH - 1));
+    } else {
+      outX = 77 + Math.floor(((logW - 1 - screenX) * 3900) / (logW - 1));
+      outY = 90 + Math.floor((screenY * 3864) / (logH - 1));
+    }
+  } else {
+    outX = Math.max(0, Math.min(logW - 1, logW - 1 - screenX));
+    outY = Math.max(0, Math.min(logH - 1, screenY));
+  }
 
   const buf = [
     0x01,
     0x00,
-    rx3RawX & 0xff,
-    (rx3RawX >> 8) & 0xff,
-    rx3RawY & 0xff,
-    (rx3RawY >> 8) & 0xff,
+    outX & 0xff,
+    (outX >> 8) & 0xff,
+    outY & 0xff,
+    (outY >> 8) & 0xff,
   ];
   const packetHex = buf.map((b) => b.toString(16).padStart(2, '0')).join(' ');
 
-  const matched = BROWSE_HIT_REGIONS.find(
-    (r) => calibratedX >= r.xMin && calibratedX <= r.xMax && calibratedY >= r.yMin && calibratedY <= r.yMax,
-  );
+  const matched =
+    model === 'rx3'
+      ? BROWSE_HIT_REGIONS.find(
+          (r) => screenX >= r.xMin && screenX <= r.xMax && screenY >= r.yMin && screenY <= r.yMax,
+        )
+      : undefined;
 
   return {
+    model,
+    protocol,
     rawX: rx,
     rawY: ry,
     portraitX: px,
     portraitY: py,
-    rx3RawX,
-    rx3RawY,
-    calibratedX,
-    calibratedY,
+    logicalX: screenX,
+    logicalY: screenY,
+    rx3RawX: outX,
+    rx3RawY: outY,
+    calibratedX: screenX,
+    calibratedY: screenY,
     packetHex,
     debounceFrames: isNewContact ? 2 : 1,
     hitRegion: matched ? `${matched.name} (${matched.action}, ${matched.keycode})` : null,

@@ -18,11 +18,13 @@ if [ "${1:-}" != "" ]; then
   if [ -d "$RKB_SRC/assets" ]; then
     scp -p "$RKB_SRC/assets/"* "$REMOTE:$RKB_TARGET/assets/"
   fi
-  if [ -d "$SELF_DIR/rbx3-run" ]; then
-    echo "[primebox] Syncing rbx3-run -> $REMOTE:/data/rbx3-run ..."
-    ssh "$REMOTE" "mkdir -p /data/rbx3-run"
-    scp -rp "$SELF_DIR/rbx3-run/." "$REMOTE:/data/rbx3-run/"
-  fi
+  for chroot_name in xz-run rbx3-run; do
+    if [ -d "$SELF_DIR/$chroot_name" ]; then
+      echo "[primebox] Syncing $chroot_name -> $REMOTE:/data/$chroot_name ..."
+      ssh "$REMOTE" "mkdir -p /data/$chroot_name"
+      scp -rp "$SELF_DIR/$chroot_name/." "$REMOTE:/data/$chroot_name/"
+    fi
+  done
   ssh "$REMOTE" "chown -R 0:0 '$RKB_TARGET' && chmod 0755 '$RKB_TARGET' '$RKB_TARGET/assets' '$RKB_TARGET/launch.sh' '$RKB_TARGET/stop.sh' && chmod 0644 '$RKB_TARGET/meta.json' '$RKB_TARGET/profile' && chmod 0755 '$RKB_TARGET/assets/'* 2>/dev/null || true; enginex-rkb-switch validate || true"
   echo "[primebox] Done! Open EngineX Web Console http://<deck-ip>:8080 -> Dual OS Switch (or Control Center -> Dual OS)."
   exit 0
@@ -47,11 +49,13 @@ if [ -d "$RKB_SRC/assets" ]; then
   chmod 0755 "$RKB_TARGET/assets/"* 2>/dev/null || true
 fi
 
-if [ -d "$SELF_DIR/rbx3-run" ]; then
-  mkdir -p /data/rbx3-run
-  cp -a "$SELF_DIR/rbx3-run/." /data/rbx3-run/
-  chown -R 0:0 /data/rbx3-run
-fi
+for chroot_name in xz-run rbx3-run; do
+  if [ -d "$SELF_DIR/$chroot_name" ]; then
+    mkdir -p "/data/$chroot_name"
+    cp -a "$SELF_DIR/$chroot_name/." "/data/$chroot_name/"
+    chown -R 0:0 "/data/$chroot_name"
+  fi
+done
 
 if command -v enginex-rkb-switch >/dev/null 2>&1; then
   enginex-rkb-switch validate || true

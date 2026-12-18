@@ -24,8 +24,11 @@
 #   --check              Verify Ubuntu deps only
 #   --no-install         Do not run apt-get even if root
 #   --rx3=PATH           Path to extracted XDJ-RX3 rootfs
+#   --xz=PATH            Path to extracted XDJ-XZ rootfs
 #   --upd=PATH           Path to XDJ-RX3 .UPD firmware
+#   --upd-xz=PATH        Path to XDJ-XZ .UPD firmware
 #   --key=PATH           Path to keys/aes256.key
+#   --key-xz=PATH        Path to keys/xz-aes256.key
 #   --directfb-src=PATH  Path to DirectFB 1.4.16 source
 #   --skip-directfb      Skip building DirectFB module
 #   -h, --help           Show help
@@ -54,11 +57,11 @@ for arg in "$@"; do
     --check)          MODE="check"; PASS_ARGS+=("$arg") ;;
     --fetch-enginex)  FETCH_IMG=1; FETCH_MOD=1 ;;
     --fetch-mod-only) FETCH_MOD=1 ;;
-    --no-install|--skip-directfb|--rx3=*|--upd=*|--key=*|--directfb-src=*)
+    --no-install|--skip-directfb|--rx3=*|--xz=*|--upd=*|--upd-xz=*|--key=*|--key-xz=*|--directfb-src=*)
       PASS_ARGS+=("$arg")
       ;;
     -h|--help)
-      sed -n '2,32p' "$0" | sed 's/^# \?//'
+      sed -n '2,35p' "$0" | sed 's/^# \?//'
       exit 0
       ;;
     *)
@@ -142,8 +145,8 @@ install -m 0644 "$SRC_TMPL/meta.json" "$RKB_OUT/meta.json"
 install -m 0644 "$SRC_TMPL/profile" "$RKB_OUT/profile"
 install -m 0755 "$SRC_TMPL/install-on-deck.sh" "$OUT_DIR/install-on-deck.sh"
 
-# Copy runtime assets built for Prime 4
-for f in fix-dev.sh usb-watch.sh seqinject2 udplog knobshim2.so audioshim.so fbshim-tsc.so crashcatch.so rbp-audio libdirectfb_fbdev-rot16.so; do
+# Copy runtime assets built for Prime 4 (supports both XDJ-XZ & XDJ-RX3)
+for f in fix-dev.sh usb-watch.sh seqinject2 udplog knobshim2.so audioshim.so fbshim-tsc.so crashcatch.so rbp-audio rbp-audio-rx3 rbp-audio-xz libdirectfb_fbdev-rot16.so; do
   if [ -e "$PRIME4_DEPLOY/$f" ]; then
     install -m 0755 "$PRIME4_DEPLOY/$f" "$RKB_OUT/assets/$f"
   fi
@@ -191,22 +194,34 @@ TAR_OUT="$OUT_DIR/prime4-enginex-rkb.tar.gz"
 tar --owner=0 --group=0 --numeric-owner -czf "$TAR_OUT" -C "$RKB_OUT" .
 chmod 0644 "$TAR_OUT"
 
-# 5. Package /data/rbx3-run rootfs tarball if RX3 rootfs is present
-ROOTFS_TAR="$OUT_DIR/rbx3-run.tar.gz"
+# 5. Package /data/rbx3-run and /data/xz-run rootfs tarballs when extracted rootfs trees are present
+ROOTFS_RX3_TAR="$OUT_DIR/rbx3-run.tar.gz"
+ROOTFS_XZ_TAR="$OUT_DIR/xz-run.tar.gz"
 RX3_CANDIDATE=""
+XZ_CANDIDATE=""
 for p in "$@"; do
   case "$p" in
     --rx3=*) RX3_CANDIDATE="${p#*=}" ;;
+    --xz=*)  XZ_CANDIDATE="${p#*=}" ;;
   esac
 done
 if [ -z "$RX3_CANDIDATE" ] && [ -f "$REPO_ROOT/extracted/XDJRX3-rootfs/lib/libc.so.6" ]; then
   RX3_CANDIDATE="$REPO_ROOT/extracted/XDJRX3-rootfs"
 fi
+if [ -z "$XZ_CANDIDATE" ] && [ -f "$REPO_ROOT/extracted/XDJXZ-rootfs/lib/libc.so.6" ]; then
+  XZ_CANDIDATE="$REPO_ROOT/extracted/XDJXZ-rootfs"
+fi
 if [ -n "$RX3_CANDIDATE" ] && [ -f "$RX3_CANDIDATE/lib/libc.so.6" ] && [ -f "$RX3_CANDIDATE/root/pdj/rbp" ]; then
-  log "Packaging /data/rbx3-run rootfs tarball -> $ROOTFS_TAR ..."
-  tar --owner=0 --group=0 --numeric-owner -czf "$ROOTFS_TAR.tmp" -C "$RX3_CANDIDATE" .
-  mv -f "$ROOTFS_TAR.tmp" "$ROOTFS_TAR"
-  chmod 0644 "$ROOTFS_TAR"
+  log "Packaging /data/rbx3-run rootfs tarball -> $ROOTFS_RX3_TAR ..."
+  tar --owner=0 --group=0 --numeric-owner -czf "$ROOTFS_RX3_TAR.tmp" -C "$RX3_CANDIDATE" .
+  mv -f "$ROOTFS_RX3_TAR.tmp" "$ROOTFS_RX3_TAR"
+  chmod 0644 "$ROOTFS_RX3_TAR"
+fi
+if [ -n "$XZ_CANDIDATE" ] && [ -f "$XZ_CANDIDATE/lib/libc.so.6" ] && [ -f "$XZ_CANDIDATE/root/pdj/rbp" ]; then
+  log "Packaging /data/xz-run rootfs tarball -> $ROOTFS_XZ_TAR ..."
+  tar --owner=0 --group=0 --numeric-owner -czf "$ROOTFS_XZ_TAR.tmp" -C "$XZ_CANDIDATE" .
+  mv -f "$ROOTFS_XZ_TAR.tmp" "$ROOTFS_XZ_TAR"
+  chmod 0644 "$ROOTFS_XZ_TAR"
 fi
 
 # Keep outputs accessible for non-root agents if built under sudo
@@ -219,7 +234,10 @@ fi
 log "Packaged EngineX Dual OS Switch bundle at: $OUT_DIR"
 log "  - Runtime dir:   $RKB_OUT (copy/extract to /data/enginex/rkb on Prime 4)"
 log "  - Root tarball:  $TAR_OUT"
-if [ -f "$ROOTFS_TAR" ]; then
-  log "  - RX3 rootfs:    $ROOTFS_TAR (copy/extract to /data/rbx3-run on Prime 4)"
+if [ -f "$ROOTFS_XZ_TAR" ]; then
+  log "  - XZ rootfs:     $ROOTFS_XZ_TAR (copy/extract to /data/xz-run on Prime 4)"
+fi
+if [ -f "$ROOTFS_RX3_TAR" ]; then
+  log "  - RX3 rootfs:    $ROOTFS_RX3_TAR (copy/extract to /data/rbx3-run on Prime 4)"
 fi
 log "  - Installer:     $OUT_DIR/install-on-deck.sh"

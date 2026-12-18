@@ -25,6 +25,7 @@ import {
   decodeMixerCc7Bit,
   decodePitchFader14Bit,
   translateEvdevTouch,
+  type PlayerTouchModel,
 } from './lib/shimsLogic';
 
 interface DocListItem {
@@ -67,7 +68,8 @@ export function App() {
   const [touchRawX, setTouchRawX] = useState(1024);
   const [touchRawY, setTouchRawY] = useState(1024);
   const [touchMaxRange, setTouchMaxRange] = useState(2048);
-  const [touchRot, setTouchRot] = useState<0 | 90 | 180 | 270>(90);
+  const [touchRot, setTouchRot] = useState<0 | 90 | 180 | 270>(0);
+  const [touchModel, setTouchModel] = useState<PlayerTouchModel>('xz');
   const [sectionFilter, setSectionFilter] = useState<string>('all');
 
   useEffect(() => {
@@ -134,7 +136,7 @@ export function App() {
   const pitchDecoded = decodePitchFader14Bit(pitch14);
   const mixerDecoded = decodeMixerCc7Bit(mixerCc);
   const browseDecoded = decodeBrowseEncoder(browseCc);
-  const touchDecoded = translateEvdevTouch(touchRawX, touchRawY, touchMaxRange, touchRot, true);
+  const touchDecoded = translateEvdevTouch(touchRawX, touchRawY, touchMaxRange, touchRot, true, touchModel);
 
   const activeMappings = deviceTarget === 'prime4' ? PRIME4_CONTROL_MAPPINGS : CONTROL_MAPPINGS;
   const filteredControls =
@@ -163,7 +165,7 @@ export function App() {
                 PrimeBox Workbench
               </h1>
               <p className="text-xs text-zinc-400">
-                XDJ-RX3 rekordbox runtime (ARM32 soft-float) interoperability tooling
+                XDJ-XZ (v1.26) &amp; XDJ-RX3 (v1.20) ARM32 soft-float runtime for EngineX Prime 4
               </p>
             </div>
           </div>
@@ -565,16 +567,24 @@ sudo ./scripts/build-primebox.sh --install-deps
             <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-white">
-                  evdev → tsc2007 Touch Translation
+                  evdev → ak4187 / tsc2007 Touch Translation
                 </h2>
-                <div className="flex gap-2 text-xs">
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <select
+                    value={touchModel}
+                    onChange={(e) => setTouchModel(e.target.value as PlayerTouchModel)}
+                    className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-200"
+                  >
+                    <option value="xz">XDJ-XZ (800×480 ak4187)</option>
+                    <option value="rx3">XDJ-RX3 (1280×800 tsc2007)</option>
+                  </select>
                   <select
                     value={touchRot}
                     onChange={(e) => setTouchRot(Number(e.target.value) as 0 | 90 | 180 | 270)}
                     className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-200"
                   >
+                    <option value={0}>0° (Prime 4 1280×800)</option>
                     <option value={90}>90° (left)</option>
-                    <option value={0}>0° (landscape)</option>
                     <option value={180}>180°</option>
                     <option value={270}>270° (right)</option>
                   </select>

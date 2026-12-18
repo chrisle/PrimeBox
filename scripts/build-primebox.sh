@@ -20,8 +20,11 @@
 #   --no-install         Do not run apt-get even if root
 #   --target=NAME        prime4 (JC11, default), primego (JP11), or all
 #   --rx3=PATH           Path to extracted XDJ-RX3 rootfs (auto-detected)
+#   --xz=PATH            Path to extracted XDJ-XZ rootfs (auto-detected)
 #   --upd=PATH           Path to XDJ-RX3 .UPD firmware file (optional)
+#   --upd-xz=PATH        Path to XDJ-XZ .UPD firmware file (optional)
 #   --key=PATH           Path to keys/aes256.key (default: keys/aes256.key)
+#   --key-xz=PATH        Path to keys/xz-aes256.key (default: keys/xz-aes256.key)
 #   --directfb-src=PATH  Path to DirectFB 1.4.16 source tree (optional)
 #   --skip-directfb      Skip building libdirectfb_fbdev.so
 #   -h, --help           Show this help
@@ -37,8 +40,11 @@ MODE="auto"          # auto | install-deps | check
 NO_INSTALL=0
 SKIP_DIRECTFB=0
 RX3_ROOTFS="${RX3_ROOTFS:-}"
+XZ_ROOTFS="${XZ_ROOTFS:-}"
 UPD_PATH="${UPD_PATH:-}"
+UPD_XZ_PATH="${UPD_XZ_PATH:-}"
 KEY_PATH="${KEY_PATH:-$REPO_ROOT/keys/aes256.key}"
+KEY_XZ_PATH="${KEY_XZ_PATH:-$REPO_ROOT/keys/xz-aes256.key}"
 DIRECTFB_SRC="${DIRECTFB_SRC:-}"
 
 for arg in "$@"; do
@@ -49,11 +55,14 @@ for arg in "$@"; do
     --skip-directfb)     SKIP_DIRECTFB=1 ;;
     --target=*)          TARGET="${arg#*=}" ;;
     --rx3=*)             RX3_ROOTFS="${arg#*=}" ;;
+    --xz=*)              XZ_ROOTFS="${arg#*=}" ;;
     --upd=*)             UPD_PATH="${arg#*=}" ;;
+    --upd-xz=*)          UPD_XZ_PATH="${arg#*=}" ;;
     --key=*)             KEY_PATH="${arg#*=}" ;;
+    --key-xz=*)          KEY_XZ_PATH="${arg#*=}" ;;
     --directfb-src=*)    DIRECTFB_SRC="${arg#*=}" ;;
     -h|--help)
-      sed -n '2,28p' "$0" | sed 's/^# \?//'
+      sed -n '2,31p' "$0" | sed 's/^# \?//'
       exit 0
       ;;
     *)
@@ -289,7 +298,7 @@ fi
 log "Built $RX3DEC_BIN"
 
 # -----------------------------------------------------------------------------
-# 3. Locate or extract XDJ-RX3 rootfs + rbp-audio
+# 3. Locate or extract XDJ-RX3 & XDJ-XZ rootfs + patched rbp-audio-{rx3,xz}
 # -----------------------------------------------------------------------------
 detect_rx3_rootfs() {
   if [ -n "$RX3_ROOTFS" ] && [ -f "$RX3_ROOTFS/lib/libc.so.6" ]; then
@@ -308,40 +317,90 @@ detect_rx3_rootfs() {
   return 1
 }
 
+detect_xz_rootfs() {
+  if [ -n "$XZ_ROOTFS" ] && [ -f "$XZ_ROOTFS/lib/libc.so.6" ]; then
+    echo "$XZ_ROOTFS"
+    return 0
+  fi
+  for cand in \
+    "$REPO_ROOT/extracted/XDJXZ-rootfs" \
+    "$REPO_ROOT/extracted/XDJXZ"; do
+    if [ -f "$cand/lib/libc.so.6" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+extract_firmware_rootfs() {
+  local label="$1"
+  local upd_file="$2"
+  local key_file="$3"
+  local iso_path="$4"
+  local iso_dir="$5"
+  local rootfs_out="$6"
+
+  log "Decrypting and extracting $label firmware from $upd_file..."
+  mkdir -p "$iso_dir" "$rootfs_out"
+  if [ ! -s "$iso_path" ]; then
+    "$RX3DEC_BIN" "$upd_file" "$key_file" "$iso_path"
+  fi
+  if [ ! -f "$iso_dir/images/rootfs.cramfs" ]; then
+    7z x -y "$iso_path" -o"$iso_dir" >/dev/null
+  fi
+  if [ ! -f "$rootfs_out/lib/libc.so.6" ]; then
+    python3 "$REPO_ROOT/tools/uncramfs.py" "$iso_dir/images/rootfs.cramfs" "$rootfs_out"
+  fi
+  if [ ! -d "$rootfs_out/root/gui/pset" ] && [ -f "$iso_dir/images/gui.tar.gz" ]; then
+    mkdir -p "$rootfs_out/root/gui"
+    tar -xzf "$iso_dir/images/gui.tar.gz" -C "$rootfs_out/root/gui"
+  fi
+  if [ ! -f "$rootfs_out/root/pdj/rbp" ] && [ -f "$iso_dir/images/pdj.tar.gz" ]; then
+    mkdir -p "$rootfs_out/root/pdj"
+    tar -xzf "$iso_dir/images/pdj.tar.gz" -C "$rootfs_out/root"
+  fi
+  if [ -f "$iso_dir/images/settings.tar.gz" ] && [ ! -d "$rootfs_out/root/settings" ]; then
+    local first_ent
+    first_ent="$(tar -tzf "$iso_dir/images/settings.tar.gz" 2>/dev/null | head -n 1 || true)"
+    case "$first_ent" in
+      settings/*|./settings/*)
+        tar -xzf "$iso_dir/images/settings.tar.gz" -C "$rootfs_out/root"
+        ;;
+      *)
+        mkdir -p "$rootfs_out/root/settings"
+        tar -xzf "$iso_dir/images/settings.tar.gz" -C "$rootfs_out/root/settings"
+        ;;
+    esac
+  fi
+}
+
 if ! RX3_ROOTFS="$(detect_rx3_rootfs)"; then
-  # Auto-locate XDJRX3.UPD / XDJ-RX3.UPD if --upd was not specified
   if [ -z "$UPD_PATH" ]; then
     UPD_PATH="$(find "$REPO_ROOT/extracted" -maxdepth 3 -type f \( -iname 'XDJRX3.UPD' -o -iname 'XDJ-RX3.UPD' \) 2>/dev/null | head -n 1 || true)"
   fi
-  # Try auto-extracting complete rootfs (including cramfs + gui + pdj) without loop mount
   if [ -n "$UPD_PATH" ] && [ -f "$UPD_PATH" ] && [ -f "$KEY_PATH" ]; then
-    log "Decrypting and extracting XDJ-RX3 firmware from $UPD_PATH..."
-    ISO_PATH="$REPO_ROOT/extracted/XDJRX3.iso"
-    ISO_DIR="$REPO_ROOT/extracted/XDJRX3"
-    ROOTFS_OUT="$REPO_ROOT/extracted/XDJRX3-rootfs"
-    mkdir -p "$ISO_DIR" "$ROOTFS_OUT"
-    if [ ! -s "$ISO_PATH" ]; then
-      "$RX3DEC_BIN" "$UPD_PATH" "$KEY_PATH" "$ISO_PATH"
-    fi
-    if [ ! -f "$ISO_DIR/images/rootfs.cramfs" ]; then
-      7z x -y "$ISO_PATH" -o"$ISO_DIR" >/dev/null
-    fi
-    if [ ! -f "$ROOTFS_OUT/lib/libc.so.6" ]; then
-      python3 "$REPO_ROOT/tools/uncramfs.py" "$ISO_DIR/images/rootfs.cramfs" "$ROOTFS_OUT"
-    fi
-    if [ ! -d "$ROOTFS_OUT/root/gui/pset" ]; then
-      mkdir -p "$ROOTFS_OUT/root/gui"
-      tar -xzf "$ISO_DIR/images/gui.tar.gz" -C "$ROOTFS_OUT/root/gui"
-    fi
-    if [ ! -f "$ROOTFS_OUT/root/pdj/rbp" ]; then
-      mkdir -p "$ROOTFS_OUT/root/pdj"
-      tar -xzf "$ISO_DIR/images/pdj.tar.gz" -C "$ROOTFS_OUT/root"
-    fi
+    extract_firmware_rootfs "XDJ-RX3" "$UPD_PATH" "$KEY_PATH" \
+      "$REPO_ROOT/extracted/XDJRX3.iso" "$REPO_ROOT/extracted/XDJRX3" "$REPO_ROOT/extracted/XDJRX3-rootfs"
     RX3_ROOTFS="$(detect_rx3_rootfs || true)"
   fi
 fi
 
+if ! XZ_ROOTFS="$(detect_xz_rootfs)"; then
+  if [ -z "$UPD_XZ_PATH" ]; then
+    UPD_XZ_PATH="$(find "$REPO_ROOT/extracted" -maxdepth 3 -type f \( -iname 'XDJXZ.UPD' -o -iname 'XDJ-XZ.UPD' \) 2>/dev/null | head -n 1 || true)"
+  fi
+  if [ -n "$UPD_XZ_PATH" ] && [ -f "$UPD_XZ_PATH" ] && [ -f "$KEY_XZ_PATH" ]; then
+    extract_firmware_rootfs "XDJ-XZ" "$UPD_XZ_PATH" "$KEY_XZ_PATH" \
+      "$REPO_ROOT/extracted/XDJXZ.iso" "$REPO_ROOT/extracted/XDJXZ" "$REPO_ROOT/extracted/XDJXZ-rootfs"
+    XZ_ROOTFS="$(detect_xz_rootfs || true)"
+  fi
+fi
+
+RBP_RX3_PATCHED="$REPO_ROOT/extracted/rbp-audio-rx3"
+RBP_XZ_PATCHED="$REPO_ROOT/extracted/rbp-audio-xz"
 RBP_PATCHED="$REPO_ROOT/extracted/rbp-audio"
+
 if [ -n "$RX3_ROOTFS" ]; then
   STOCK_RBP=""
   for cand in "$RX3_ROOTFS/root/pdj/rbp" "$RX3_ROOTFS/pdj/rbp" "$REPO_ROOT/extracted/XDJRX3/pdj/rbp"; do
@@ -351,10 +410,35 @@ if [ -n "$RX3_ROOTFS" ]; then
     fi
   done
   if [ -n "$STOCK_RBP" ]; then
-    log "Patching rbp ($STOCK_RBP -> $RBP_PATCHED)..."
-    mkdir -p "$(dirname "$RBP_PATCHED")"
-    python3 "$REPO_ROOT/tools/patch-rbp/rbp_patch.py" "$STOCK_RBP" -o "$RBP_PATCHED"
+    log "Patching XDJ-RX3 rbp ($STOCK_RBP -> $RBP_RX3_PATCHED)..."
+    mkdir -p "$(dirname "$RBP_RX3_PATCHED")"
+    python3 "$REPO_ROOT/tools/patch-rbp/rbp_patch.py" --target=rx3 "$STOCK_RBP" -o "$RBP_RX3_PATCHED"
+    cp -f "$RBP_RX3_PATCHED" "$RBP_PATCHED"
   fi
+fi
+
+if [ -n "$XZ_ROOTFS" ]; then
+  STOCK_XZ_RBP=""
+  for cand in "$XZ_ROOTFS/root/pdj/rbp" "$XZ_ROOTFS/pdj/rbp" "$REPO_ROOT/extracted/XDJXZ/pdj/rbp"; do
+    if [ -f "$cand" ]; then
+      STOCK_XZ_RBP="$cand"
+      break
+    fi
+  done
+  if [ -n "$STOCK_XZ_RBP" ]; then
+    log "Patching XDJ-XZ rbp ($STOCK_XZ_RBP -> $RBP_XZ_PATCHED)..."
+    mkdir -p "$(dirname "$RBP_XZ_PATCHED")"
+    python3 "$REPO_ROOT/tools/patch-rbp/rbp_patch.py" --target=xz "$STOCK_XZ_RBP" -o "$RBP_XZ_PATCHED"
+    [ -f "$RBP_PATCHED" ] || cp -f "$RBP_XZ_PATCHED" "$RBP_PATCHED"
+  fi
+fi
+
+# Pick sysroot for soft-float glibc-2.13 shims + DirectFB build
+SHIM_SYSROOT=""
+if [ -n "$RX3_ROOTFS" ] && [ -f "$RX3_ROOTFS/lib/libdl.so.2" ]; then
+  SHIM_SYSROOT="$RX3_ROOTFS"
+elif [ -n "$XZ_ROOTFS" ] && [ -f "$XZ_ROOTFS/lib/libdl.so.2" ]; then
+  SHIM_SYSROOT="$XZ_ROOTFS"
 fi
 
 # -----------------------------------------------------------------------------
@@ -364,10 +448,10 @@ log "Building static ARM32 test/debug helpers (seqinject2, udplog)..."
 make -C "$REPO_ROOT/scripts/shims" seqinject2 udplog
 
 SHIMS_BUILT=0
-if [ -n "$RX3_ROOTFS" ] && [ -f "$RX3_ROOTFS/lib/libdl.so.2" ]; then
-  log "Building ARM32 soft-float LD_PRELOAD shims against RX3 sysroot: $RX3_ROOTFS"
+if [ -n "$SHIM_SYSROOT" ]; then
+  log "Building ARM32 soft-float LD_PRELOAD shims against sysroot: $SHIM_SYSROOT"
   make -C "$REPO_ROOT/scripts/shims" clean
-  make -C "$REPO_ROOT/scripts/shims" all check RX3="$RX3_ROOTFS"
+  make -C "$REPO_ROOT/scripts/shims" all check RX3="$SHIM_SYSROOT"
 
   # Fail if any GLIBC > 2.7 sneaks in
   for f in knobshim2.so audioshim.so fbshim-tsc.so gpioshim.so tscshim.so crashcatch.so; do
@@ -385,7 +469,7 @@ if [ -n "$RX3_ROOTFS" ] && [ -f "$RX3_ROOTFS/lib/libdl.so.2" ]; then
   done
   SHIMS_BUILT=1
 else
-  warn "RX3 rootfs not found (set --rx3=PATH or place extracted rootfs in extracted/XDJRX3-rootfs)."
+  warn "Neither RX3 nor XZ rootfs found (set --rx3=PATH / --xz=PATH)."
   warn "Running ARM32 soft-float object compilation check on all C shims (no proprietary sysroot needed)..."
   OBJ_DIR="$CACHE_DIR/shim-objs"
   mkdir -p "$OBJ_DIR"
@@ -402,10 +486,10 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 5. Build patched DirectFB fbdev module (if DirectFB src + RX3 sysroot present)
+# 5. Build patched DirectFB fbdev module (if DirectFB src + sysroot present)
 # -----------------------------------------------------------------------------
 DFB_SO_OUT="$CACHE_DIR/libdirectfb_fbdev-rot16.so"
-if [ "$SKIP_DIRECTFB" -eq 0 ] && [ -n "$RX3_ROOTFS" ]; then
+if [ "$SKIP_DIRECTFB" -eq 0 ] && [ -n "$SHIM_SYSROOT" ]; then
   if [ -z "$DIRECTFB_SRC" ] && [ ! -f "$CACHE_DIR/directfb-1.4.16/autogen.sh" ] && command -v git >/dev/null 2>&1; then
     log "Cloning DirectFB branch directfb-1.4 into .cache/directfb-1.4.16 ..."
     rm -rf "$CACHE_DIR/directfb-1.4.16"
@@ -454,8 +538,8 @@ CEOF
 
       export PATH="$CACHE_DIR/bin:$PATH"
       export CC=arm-linux-gnueabi-gcc
-      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector -U_TIME_BITS -U_FILE_OFFSET_BITS -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-implicit-int --sysroot=$RX3_ROOTFS"
-      export LDFLAGS="--sysroot=$RX3_ROOTFS -Wl,-rpath-link,$RX3_ROOTFS/lib:$RX3_ROOTFS/usr/lib"
+      export CFLAGS="-O2 -march=armv5t -mfloat-abi=soft -fno-stack-protector -U_TIME_BITS -U_FILE_OFFSET_BITS -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration -Wno-implicit-int --sysroot=$SHIM_SYSROOT"
+      export LDFLAGS="--sysroot=$SHIM_SYSROOT -Wl,-rpath-link,$SHIM_SYSROOT/lib:$SHIM_SYSROOT/usr/lib"
       ./autogen.sh \
         --host=arm-linux-gnueabi \
         --prefix=/usr \
@@ -470,9 +554,11 @@ CEOF
       make -j"$(nproc)" -C lib/fusion >/dev/null
       make -j"$(nproc)" -C src >/dev/null
       make -j"$(nproc)" -C systems/fbdev libdirectfb_fbdev.la
-      for s in libdirect-1.4.so.6 libfusion-1.4.so.6 libdirectfb-1.4.so.6; do
-        patchelf --replace-needed "$s" "${s%.6}.0" systems/fbdev/.libs/libdirectfb_fbdev.so 2>/dev/null || true
-      done
+      if [ -e "$SHIM_SYSROOT/usr/lib/libdirectfb-1.4.so.0" ]; then
+        for s in libdirect-1.4.so.6 libfusion-1.4.so.6 libdirectfb-1.4.so.6; do
+          patchelf --replace-needed "$s" "${s%.6}.0" systems/fbdev/.libs/libdirectfb_fbdev.so 2>/dev/null || true
+        done
+      fi
       cp systems/fbdev/.libs/libdirectfb_fbdev.so "$DFB_SO_OUT"
     )
     BAD_DFB_GLIBC=$(arm-linux-gnueabi-objdump -T "$DFB_SO_OUT" 2>/dev/null \
@@ -525,6 +611,14 @@ package_target() {
     cp "$RBP_PATCHED" "$out/rbp-audio"
     chmod 755 "$out/rbp-audio"
   fi
+  if [ -f "$RBP_RX3_PATCHED" ]; then
+    cp "$RBP_RX3_PATCHED" "$out/rbp-audio-rx3"
+    chmod 755 "$out/rbp-audio-rx3"
+  fi
+  if [ -f "$RBP_XZ_PATCHED" ]; then
+    cp "$RBP_XZ_PATCHED" "$out/rbp-audio-xz"
+    chmod 755 "$out/rbp-audio-xz"
+  fi
 
   if [ -f "$DFB_SO_OUT" ]; then
     cp "$DFB_SO_OUT" "$out/libdirectfb_fbdev-rot16.so"
@@ -533,9 +627,13 @@ package_target() {
 
   cat > "$out/primebox-target.env" <<EOF
 # Target preset generated by build-primebox.sh
+PRIMEBOX_MODEL=auto
 PRIMEBOX_DEVICE=$dev_code
+PRIMEBOX_AUTOIP=auto
 USBWATCH_MODE=$watch_mode
 DFB_CONVERT_32=1
+DFB_SCALE_MODE=fit
+AUDIOSHIM_MIX_DECKS=auto
 EOF
 
   log "Packaged deploy/$tgt ($dev_code)"

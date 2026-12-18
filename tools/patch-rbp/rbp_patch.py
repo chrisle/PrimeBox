@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """
 rbp_patch.py - apply the PrimeBox interoperability patches to a stock
-XDJ-RX3 `rbp` binary.
+XDJ-RX3 (v1.20) or XDJ-XZ (v1.26) `rbp` binary.
 
 PrimeBox does NOT ship Pioneer/AlphaTheta binaries. You must extract
-`pdj/rbp` from your own legally obtained XDJ-RX3 firmware (see
+`pdj/rbp` from your own legally obtained XDJ-RX3 / XDJ-XZ firmware (see
 docs/01-firmware-extraction.md) and run this script against it.
 
-The table below is the *complete* set of instruction-level changes that
-turn the stock `rbp` from firmware v1.20 into the "rbp-audio" build used
-by PrimeBox (display, touch, controls, USB and audio all working).
+The tables below are the *complete* set of instruction-level changes that
+turn stock `rbp` binaries into the "rbp-audio" builds used by PrimeBox
+(display, touch, controls, USB and audio all working).
 
 Usage:
-    python3 rbp_patch.py <stock-rbp> [-o rbp-audio] [--check]
+    python3 rbp_patch.py <stock-rbp> [-o rbp-audio] [--target=auto|rx3|xz] [--check]
 
+    --target  select target model patch table: auto (default), rx3, or xz.
     --check   only verify that the input already has / can take the patches;
               do not write an output file.
 
@@ -32,7 +33,7 @@ LOAD_BIAS = 0x8000
 
 # (VA, stock_word, patched_word, note)
 # stock_word is verified before patching; patched_word is written.
-PATCHES = [
+PATCHES_RX3 = [
     # --- base USB / browse / panel / startup fixes ("rbp-dbsfix" lineage) ---
     (0x020AF0, 0x0A000022, 0xE1000000, "dbsfix: short-circuit vendor startup check"),
     (0x020AFC, 0xEB0490F4, 0xE1000000, "dbsfix: short-circuit vendor startup call"),
@@ -71,7 +72,7 @@ PATCHES = [
     (0x37C364, 0x0AFFFF46, 0xE320F000, "fixthrow: key-target removal guard NOP"),
     (0x37C710, 0xE58450A4, 0xE58480A4, "fixthrow: KeyManager pending-bitmask init"),
 
-    # --- power-manager NULL-this guards (no Pioneer PM hardware on Prime GO) ---
+    # --- power-manager NULL-this guards (no Pioneer PM hardware on Prime 4 / GO) ---
     (0x121D9C, 0xE92D41F0, 0xE3A00000, "pm: IPowerManager helper -> mov r0,#0"),
     (0x121DA0, 0xEB01955A, 0xE12FFF1E, "pm: IPowerManager helper -> bx lr"),
     (0x12203C, 0xE92D4038, 0xE3A00000, "pm: IPowerManager helper -> mov r0,#0"),
@@ -120,6 +121,88 @@ PATCHES = [
     (0x4E0E78, 0x0000326E, 0x00000032, "udev: ctn2 path (5/5)"),
 ]
 
+PATCHES_XZ = [
+    # --- audio / board ---
+    (0x03F360, 0x1A000006, 0xEA000006, "audio: DjEngineIF::DjEngineIF always init 2 outputs"),
+    (0x35D70C, 0x1A00004F, 0xEA00004F, "audio: ALSAAudioIODeviceType::scanForDevices register deck1/deck2"),
+
+    # --- startup / panel / emulated touch ---
+    (0x2455EC, 0x012FFF1E, 0xE1A00000, "touch: IReceptionForMAIN::startUp never early-returns"),
+    (0x25E894, 0x18BD8038, 0xE1A00000, "touch: TouchPanel::openDevice never bails (AK4187/TSC)"),
+    (0x2B7E58, 0x1A000004, 0xEA000004, "panel: PanelComPeerLinux::postMessage deadlock fix"),
+    (0x2B8514, 0xE3A01002, 0xE3001802, "panel: PanelComPeerLinux::run socketpair SOCK_NONBLOCK"),
+    (0x2629D0, 0xE1A07000, 0xE3A07000, "touch: TouchPanelHandler::solveCoordToKey ignores caution id"),
+    (0x262F38, 0x0A000001, 0xEA000001, "touch: TouchPanelKeyCheckerBase::touchOn bypasses caution check"),
+
+    # --- key dispatch / throw-hardening ("fixthrow") ---
+    (0x25775C, 0xE3A00004, 0xE8BD8070, "fixthrow: UiTimer::UiTimer throw path -> clean return"),
+    (0x2EA424, 0x0A00014B, 0x0A000007, "fixthrow: IKeyManager::sendKey slot search (1/3)"),
+    (0x2EA428, 0xE5900004, 0xEA000019, "fixthrow: IKeyManager::sendKey slot search (2/3)"),
+    (0x2EA444, 0x1A000012, 0xEA000012, "fixthrow: IKeyManager::sendKey slot search (3/3)"),
+    (0x2EA958, 0xE3A00004, 0xEAFFFF2F, "fixthrow: IKeyManager::sendKey clean epilogue"),
+    (0x2EB180, 0xAA0002F7, 0xE320F000, "fixthrow: IKeyManager::onKey count >= cap NOP"),
+    (0x2EBBA4, 0xE3A00004, 0xEAFFFCB3, "fixthrow: IKeyManager::onKey array1 epilogue"),
+    (0x2EBD28, 0xAA00000D, 0xE320F000, "fixthrow: IKeyManager::onKey bound NOP (1/2)"),
+    (0x2EBD30, 0xDA00000B, 0xE320F000, "fixthrow: IKeyManager::onKey bound NOP (2/2)"),
+    (0x2EBD64, 0xE3A00004, 0xEAFFFC43, "fixthrow: IKeyManager::onKey array2 epilogue"),
+    (0x2EC790, 0xE58450A4, 0xE58480A4, "fixthrow: IKeyManager::C1 pending-bitmask init"),
+
+    # --- power-manager NULL-this guards ---
+    (0x251EA0, 0xE92D4070, 0xE12FFF1E, "pm: IPowerManager::notifyPreparedToStandby -> bx lr"),
+    (0x2528C8, 0xE92D4038, 0xE12FFF1E, "pm: IPowerManager::notifyPermissionChanged -> bx lr"),
+
+    # --- udev FIFO paths: /proc/udev_* -> /tmp/udev_* ---
+    (0x47F85C, 0x6F72702F, 0x706D742F, "udev: '/proc/udev_usb1' -> '/tmp/udev_usb1' (1/4)"),
+    (0x47F860, 0x64752F63, 0x6564752F, "udev: usb1 path (2/4)"),
+    (0x47F864, 0x755F7665, 0x73755F76, "udev: usb1 path (3/4)"),
+    (0x47F868, 0x00316273, 0x00003162, "udev: usb1 path (4/4)"),
+    (0x47F86C, 0x6F72702F, 0x706D742F, "udev: '/proc/udev_usb2' -> '/tmp/udev_usb2' (1/4)"),
+    (0x47F870, 0x64752F63, 0x6564752F, "udev: usb2 path (2/4)"),
+    (0x47F874, 0x755F7665, 0x73755F76, "udev: usb2 path (3/4)"),
+    (0x47F878, 0x00326273, 0x00003262, "udev: usb2 path (4/4)"),
+    (0x4826F4, 0x6F72702F, 0x706D742F, "udev: '/proc/udev_usbctn1' -> '/tmp/udev_usbctn1' (1/5)"),
+    (0x4826F8, 0x64752F63, 0x6564752F, "udev: ctn1 path (2/5)"),
+    (0x4826FC, 0x755F7665, 0x73755F76, "udev: ctn1 path (3/5)"),
+    (0x482700, 0x74636273, 0x6E746362, "udev: ctn1 path (4/5)"),
+    (0x482704, 0x0000316E, 0x00000031, "udev: ctn1 path (5/5)"),
+    (0x482708, 0x6F72702F, 0x706D742F, "udev: '/proc/udev_usbctn2' -> '/tmp/udev_usbctn2' (1/5)"),
+    (0x48270C, 0x64752F63, 0x6564752F, "udev: ctn2 path (2/5)"),
+    (0x482710, 0x755F7665, 0x73755F76, "udev: ctn2 path (3/5)"),
+    (0x482714, 0x74636273, 0x6E746362, "udev: ctn2 path (4/5)"),
+    (0x482718, 0x0000326E, 0x00000032, "udev: ctn2 path (5/5)"),
+]
+
+PATCHES = PATCHES_RX3
+TARGETS = {
+    "rx3": PATCHES_RX3,
+    "xz": PATCHES_XZ,
+}
+
+
+def read_word(data: bytearray, va: int):
+    off = va - LOAD_BIAS
+    if off < 0 or off + 4 > len(data):
+        return None
+    return struct.unpack_from("<I", data, off)[0]
+
+
+def detect_target(data: bytearray) -> str | None:
+    scores = {}
+    for name, table in TARGETS.items():
+        hits = 0
+        for va, old, new, _ in table:
+            cur = read_word(data, va)
+            if cur is not None and (cur == old or cur == new):
+                hits += 1
+        scores[name] = hits
+    best = max(scores, key=lambda k: scores[k])
+    if scores[best] == len(TARGETS[best]):
+        return best
+    # Return best candidate if strong partial match (> half) for clearer diagnostics
+    if scores[best] > len(TARGETS[best]) // 2:
+        return best
+    return None
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
@@ -127,6 +210,8 @@ def main() -> int:
     ap.add_argument("rbp", help="stock rbp binary extracted from the firmware")
     ap.add_argument("-o", "--output", default="rbp-audio",
                     help="output path (default: rbp-audio)")
+    ap.add_argument("--target", choices=["auto", "rx3", "xz"], default="auto",
+                    help="target model patch set (default: auto)")
     ap.add_argument("--check", action="store_true",
                     help="verify only, do not write anything")
     args = ap.parse_args()
@@ -134,18 +219,35 @@ def main() -> int:
     with open(args.rbp, "rb") as fh:
         data = bytearray(fh.read())
 
+    target = args.target
+    if target == "auto":
+        target = detect_target(data)
+        if target is None:
+            w_rx3 = read_word(data, PATCHES_RX3[0][0])
+            w_xz = read_word(data, PATCHES_XZ[0][0])
+            print(
+                f"  !! could not auto-detect rbp model "
+                f"(rx3@0x{PATCHES_RX3[0][0]:06x}="
+                f"{f'0x{w_rx3:08x}' if w_rx3 is not None else 'OOB'}, "
+                f"xz@0x{PATCHES_XZ[0][0]:06x}="
+                f"{f'0x{w_xz:08x}' if w_xz is not None else 'OOB'})",
+                file=sys.stderr,
+            )
+            return 2
+
+    patches = TARGETS[target]
     applied = already = 0
-    for va, old, new, note in PATCHES:
+    for va, old, new, note in patches:
         off = va - LOAD_BIAS
         if off < 0 or off + 4 > len(data):
-            print(f"  !! VA 0x{va:06x} outside file", file=sys.stderr)
+            print(f"  !! [{target}] VA 0x{va:06x} outside file", file=sys.stderr)
             return 2
         cur = struct.unpack_from("<I", data, off)[0]
         if cur == new:
             already += 1
             continue
         if cur != old:
-            print(f"  !! mismatch at VA 0x{va:06x}: expected 0x{old:08x}, "
+            print(f"  !! [{target}] mismatch at VA 0x{va:06x}: expected 0x{old:08x}, "
                   f"found 0x{cur:08x}  ({note})", file=sys.stderr)
             print("     wrong rbp version or already modified by another tool",
                   file=sys.stderr)
@@ -153,8 +255,8 @@ def main() -> int:
         struct.pack_into("<I", data, off, new)
         applied += 1
 
-    print(f"[+] patches: {applied} applied, {already} already present, "
-          f"{len(PATCHES)} total")
+    print(f"[+] [{target}] patches: {applied} applied, {already} already present, "
+          f"{len(patches)} total")
     if args.check:
         print("[i] --check only, no output written")
         return 0
